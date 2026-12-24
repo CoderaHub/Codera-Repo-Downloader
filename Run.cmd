@@ -2,6 +2,10 @@
 setlocal
 cd /d "%~dp0"
 if /i "%~1"=="dev" goto dev
+if /i "%~1"=="test" (
+  "GitHub Release Archivist.exe" --smoke-test
+  exit /b
+)
 if not exist "GitHub Release Archivist.exe" goto dev
 start "" "%~dp0GitHub Release Archivist.exe"
 exit /b
@@ -26,3 +30,4 @@ if not errorlevel 1 exit /b
 :failed
 pause
 exit /b 1
+
