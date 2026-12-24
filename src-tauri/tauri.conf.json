@@ -15,7 +15,8 @@
         "width": 1220,
         "height": 830,
         "minWidth": 900,
-        "minHeight": 620
+        "minHeight": 620,
+        "visible": false
       }
     ],
     "security": {
@@ -24,11 +25,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
-    "icon": [
-      "icons/icon.ico"
-    ]
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"]
   }
 }
