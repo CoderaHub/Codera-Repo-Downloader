@@ -6,7 +6,7 @@ import {
   Check,
   Languages,
   Info,
-  Settings,
+  House,
   Minus,
   Square,
   Copy,
@@ -17,13 +17,13 @@ import {
 } from "lucide-react";
 export function TitleBar({
   gradient,
-  settings,
+  home,
   about,
   dark,
   toggle,
 }: {
   gradient: GradientState;
-  settings: () => void;
+  home: () => void;
   about: () => void;
   dark: boolean;
   toggle: () => void;
@@ -58,6 +58,13 @@ export function TitleBar({
   const languages = { en: "English", ar: "العربية", ru: "Русский" };
   return (
     <div className="titlebar" dir="ltr">
+      <button
+        className="home-key"
+        title={l("Home", "الرئيسية", "Главная")}
+        onClick={home}
+      >
+        <House size={18} />
+      </button>
       <div className="caption" data-tauri-drag-region>
         <span className="mark">
           <img
@@ -68,7 +75,7 @@ export function TitleBar({
             draggable={false}
           />
         </span>
-        GitHub Release Archivist
+        GitHub Release Archivist v0.0.1 B26.12.25.04
       </div>
       <details ref={menu} className="languages">
         <summary title={l("Language", "اللغة", "Язык")}>
@@ -97,12 +104,6 @@ export function TitleBar({
         onClick={about}
       >
         <Info size={18} />
-      </button>
-      <button
-        title={l("Settings", "الإعدادات", "Настройки")}
-        onClick={settings}
-      >
-        <Settings size={18} />
       </button>
       <GradientPicker {...gradient} />
       <button

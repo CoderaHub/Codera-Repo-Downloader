@@ -103,10 +103,13 @@ const defaults = {
   min: "",
   max: "",
   pre: true,
-  stable: "setup,portable,source",
+  stable: "setup,portable,archive,unknown,source",
+  includeStable: true,
+  betaOS: "",
+  flat: false,
   beta: "source",
   os: "windows",
-  arch: "x64",
+  arch: "all",
   pattern: "",
   exclude: "",
   template: "{ProjectName} v{Version}",
@@ -197,11 +200,16 @@ function classify(a: FileRow) {
   if (/\.(zip|7z|tar.gz)$/.test(n)) return "archive";
   return "unknown";
 }
+function platforms(c: Config, pre: boolean) {
+  const value = pre ? (c.betaOS ?? (c.beta === "source" ? "" : c.os)) : c.os;
+  return (value || "").split(",").filter(Boolean);
+}
 function select(p: Plan, c: Config, rows: Row[]) {
-  const stable = p.releases.find((r) => !r.pre);
   const inc = c.pattern ? new RegExp(c.pattern, "i") : null,
     exc = c.exclude ? new RegExp(c.exclude, "i") : null;
-  const eligible = p.releases.filter((r) => c.pre || !r.pre);
+  const enabled = (r: Rel) => (r.pre ? c.pre : c.includeStable !== false);
+  const eligible = p.releases.filter(enabled);
+  const stable = eligible.find((r) => !r.pre);
   return {
     ...p,
     releases: p.releases.map((r) => {
@@ -221,7 +229,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
             ][c.range];
       const ok =
         scope &&
-        (c.pre || !r.pre) &&
+        enabled(r) &&
         (!c.from || date >= c.from) &&
         (!c.until || date <= c.until) &&
         (!c.min || v.localeCompare(c.min, "en", { numeric: true }) >= 0) &&
@@ -238,19 +246,22 @@ function select(p: Plan, c: Config, rows: Row[]) {
         files: r.files.map((a) => {
           const n = a.name,
             kind = classify(a);
-          const os =
-            c.os === "all" ||
-            (
-              {
-                windows:
-                  /(?<!dar)win(dows|32|64)?[-_.]|win64|\.(msi|msix|exe)$|win-x/i,
-                linux:
-                  /linux|appimage|\.deb|\.rpm|flatpak|ubuntu|debian|fedora|\.snap$|\.pkg\.tar\.zst$/i,
-                mac: /mac|darwin|osx|\.dmg/i,
-                android: /android|\.apk/i,
-                ios: /ios|\.ipa/i,
-              } as Record<string, RegExp>
-            )[c.os]?.test(n);
+          const systems = platforms(c, r.pre);
+          const os = systems.some(
+            (system) =>
+              system === "all" ||
+              (
+                {
+                  windows:
+                    /(?<!dar)win(dows|32|64)?(?:[-_.]|$)|win64|\.(msi|msix|exe)$|win-x/i,
+                  linux:
+                    /linux|appimage|\.deb|\.rpm|flatpak|ubuntu|debian|fedora|\.snap$|\.pkg\.tar\.zst$/i,
+                  mac: /mac|darwin|osx|\.(dmg|pkg)$/i,
+                  android: /android|\.apk/i,
+                  ios: /ios|\.ipa/i,
+                } as Record<string, RegExp>
+              )[system]?.test(n),
+          );
           const arch =
             c.arch === "all" ||
             (
@@ -288,7 +299,11 @@ function select(p: Plan, c: Config, rows: Row[]) {
               ok &&
               !done &&
               !exc?.test(n) &&
-              (r.tag === "no-published-release" || (inc ? inc.test(n) : match))
+              (inc
+                ? inc.test(n)
+                : match ||
+                  (r.tag === "no-published-release" &&
+                    (c.profile === 0 || c.profile === 2)))
             ),
           };
         }),
@@ -303,6 +318,8 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
     .filter((r) => r.files.some((a) => a.selected))
     .map((r) => ({
       ...c,
+      docs: true,
+      links: true,
       ar,
       batch,
       id: uid(),
@@ -329,7 +346,10 @@ function App() {
     t = (a: string, b: string) =>
       ar ? a : i.language === "ru" ? (ru[b] ?? b) : b;
   const { cfg, dark, profiles, queue, watched } = store();
-  const c = React.useMemo(() => ({ ...defaults, ...cfg }), [cfg]);
+  const c = React.useMemo(
+    () => ({ ...defaults, ...cfg, betaOS: platforms(cfg, true).join(",") }),
+    [cfg],
+  );
   const l = (en: string, arabic: string, russian: string) =>
     ar ? arabic : i.language === "ru" ? russian : en;
   const gradient = useGradient(dark);
@@ -343,6 +363,7 @@ function App() {
       Object.keys(v).some(
         (key) =>
           ![
+            "flat",
             "engine",
             "speed",
             "docs",
@@ -364,7 +385,7 @@ function App() {
       }
     }
   };
-  const [tab, go] = useState(0),
+  const [tab, go] = useState(-1),
     [repo, input] = useState(""),
     [plan, show] = useState<Plan>(),
     [msg, note] = useState(""),
@@ -534,7 +555,7 @@ function App() {
         const ok =
           hist.isSuccess &&
           document.querySelectorAll("aside button").length >= 6 &&
-          !!document.querySelector("main input");
+          !!document.querySelector(".landing button");
         await invoke("smoke_done", { ok });
       });
   }, [hist.isSuccess, hist.error]);
@@ -696,7 +717,17 @@ function App() {
       <select
         value={String(c[k])}
         onChange={(e) =>
-          patch({ [k]: values ? e.target.value : +e.target.value })
+          patch({
+            [k]: values ? e.target.value : +e.target.value,
+            ...(k === "profile"
+              ? {
+                  includeStable: true,
+                  pre: +e.target.value >= 2,
+                  range: 0,
+                  pattern: "",
+                }
+              : {}),
+          })
         }
       >
         {opts.map((o, i) => (
@@ -763,17 +794,11 @@ function App() {
           ranges,
         )}
         {field("last", t("العدد", "Count"), "number")}
-        {flag("pre", t("تضمين التجريبية", "Include pre-releases"))}
+
         {field("from", t("من", "From"), "date")}
         {field("until", t("إلى", "Until"), "date")}
         {field("min", t("أقل إصدار", "Minimum version"))}
         {field("max", t("أعلى إصدار", "Maximum version"))}
-        {pick(
-          "os",
-          t("النظام", "Platform"),
-          ["Windows", "Linux", "macOS", "Android", "iOS", t("الكل", "All")],
-          ["windows", "linux", "mac", "android", "ios", "all"],
-        )}
         {pick(
           "arch",
           t("المعمارية", "Architecture"),
@@ -792,7 +817,6 @@ function App() {
             {[
               "setup",
               "portable",
-              "source",
               "archive",
               "hash",
               "sig",
@@ -825,7 +849,6 @@ function App() {
                   ? [
                       "مثبّت",
                       "محمول",
-                      "مصدر",
                       "أرشيف",
                       "بصمات",
                       "توقيعات",
@@ -872,47 +895,164 @@ function App() {
         )}
       </div>
       <div className="wrap">
-        {flag("docs", t("التوثيق", "Documentation"))}
-        {flag("links", t("الاختصارات", "Shortcuts"))}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!c.flat}
+            onChange={() => patch({ flat: !c.flat })}
+          />
+          {l(
+            "Separate folder per release",
+            "مجلد مستقل لكل إصدار",
+            "Отдельная папка для каждого релиза",
+          )}
+        </label>
         {flag("skip", t("تخطي المحفوظ", "Skip archived"))}
       </div>
-      <div className="wrap quick">
-        <small>
-          {l("Platform + source", "المنصة مع المصدر", "Платформа и код")}
-        </small>
-        {["Linux", "Windows", "macOS"].map((label, k) => (
-          <button
-            key={k}
-            aria-pressed={
-              c.profile !== 0 &&
-              c.profile !== 2 &&
-              c.os === ["linux", "windows", "mac"][k] &&
-              c.arch === "all" &&
-              c.stable === "setup,portable,archive,unknown,source"
-            }
-            onClick={() => {
-              const types = "setup,portable,archive,unknown,source";
-              patch({
-                profile: c.profile < 2 ? 1 : 3,
-                os: ["linux", "windows", "mac"][k],
-                arch: "all",
-                stable: types,
-                beta: types,
-                pattern: "",
-                exclude: "",
-              });
-            }}
-          >
-            {label}
-          </button>
-        ))}
-        <button
-          onClick={() =>
-            patch({ profile: c.profile < 2 ? 0 : 2, pattern: "", exclude: "" })
-          }
-        >
-          {l("All assets", "كل الأصول", "Все файлы")}
-        </button>
+      <small>
+        {c.flat
+          ? c.engine === "none"
+            ? l(
+                "Files share the project folder. Names include the release.",
+                "تُحفظ الملفات في جذر المشروع مع اسم الإصدار لمنع التعارض.",
+                "Файлы в папке проекта с именем релиза.",
+              )
+            : l(
+                "One archive per release, without an inner folder.",
+                "أرشيف لكل إصدار دون مجلد داخلي.",
+                "Архив на релиз без вложенной папки.",
+              )
+          : l(
+              "Release notes and a page shortcut are added automatically for published releases.",
+              "يُضاف ملف توثيق واختصار لصفحة كل إصدار منشور تلقائيًا.",
+              "Описание и ярлык страницы релиза добавляются автоматически.",
+            )}
+      </small>
+      <div className="rule-help">
+        {l(
+          "Choose any combination for each release type. Source is independent.",
+          "اختر ما تريد لكل نوع إصدار. الكود المصدري اختيار مستقل.",
+          "Выберите платформы для каждого типа релиза. Исходный код выбирается отдельно.",
+        )}
+      </div>
+      <div className="channels">
+        {(["stable", "beta"] as const).map((key) => {
+          const pre = key === "beta",
+            enabled = pre ? c.pre : c.includeStable !== false;
+          const keyOS = pre ? "betaOS" : "os";
+          const systems = platforms(c, pre),
+            types = c[key].split(",").filter(Boolean);
+          const selective = ![0, 2, 4].includes(c.profile);
+          const source =
+            c.profile === 4 || (selective && types.includes("source"));
+          const active = enabled && (!pre || c.profile >= 2);
+          const label = pre
+            ? t("التجريبية", "Pre-release")
+            : t("المستقرة", "Stable");
+          const systemList = ["windows", "linux", "mac", "android", "ios"];
+          return (
+            <fieldset key={key} data-channel={key}>
+              <legend>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={() =>
+                      patch({
+                        [pre ? "pre" : "includeStable"]: !active,
+                        ...(c.profile < 2
+                          ? { profile: c.profile + 2, range: 0 }
+                          : {}),
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              </legend>
+              <div className="wrap">
+                {[...systemList, "source"].map((system, index) => {
+                  const checked =
+                    system === "source"
+                      ? source
+                      : c.profile !== 4 &&
+                        (!selective ||
+                          systems.includes(system) ||
+                          systems.includes("all"));
+                  return (
+                    <button
+                      type="button"
+                      disabled={!active}
+                      key={system}
+                      aria-pressed={checked}
+                      onClick={() => {
+                        const base =
+                          c.profile === 4
+                            ? []
+                            : !selective || systems.includes("all")
+                              ? systemList
+                              : systems;
+                        const next =
+                          system === "source"
+                            ? base
+                            : checked
+                              ? base.filter((v) => v !== system)
+                              : [...base, system];
+                        const withSource =
+                          system === "source" ? !source : source;
+                        const kinds = types.filter((v) => v !== "source");
+                        const filters =
+                          kinds.length && selective
+                            ? kinds
+                            : ["setup", "portable", "archive", "unknown"];
+                        patch({
+                          profile: c.profile < 2 ? 1 : 3,
+                          ...(!selective
+                            ? {
+                                [pre ? "os" : "betaOS"]:
+                                  c.profile === 4 ? "" : "all",
+                                [pre ? "stable" : "beta"]:
+                                  c.profile === 4
+                                    ? "source"
+                                    : "setup,portable,archive,unknown,hash,sig,debug,update",
+                              }
+                            : {}),
+                          [keyOS]: next.join(","),
+                          [key]: [
+                            ...filters,
+                            ...(withSource ? ["source"] : []),
+                          ].join(","),
+                          pattern: "",
+                        });
+                      }}
+                    >
+                      {checked && <span aria-hidden>✓</span>}
+                      {
+                        [
+                          "Windows",
+                          "Linux",
+                          "macOS",
+                          "Android",
+                          "iOS",
+                          l("Source", "الكود المصدري", "Исходный код"),
+                        ][index]
+                      }
+                    </button>
+                  );
+                })}
+              </div>
+              {active && plan && (
+                <small>
+                  {l("Selected", "تم اختيار", "Выбрано")} ·{" "}
+                  {
+                    plan.releases
+                      .filter((r) => r.pre === pre)
+                      .flatMap((r) => r.files.filter((a) => a.selected)).length
+                  }
+                </small>
+              )}
+            </fieldset>
+          );
+        })}
       </div>
       {rules}
     </>
@@ -1111,7 +1251,7 @@ function App() {
       <dialog ref={info} className="about">
         <img src="/archivist.png" width="112" alt="" />
         <h2>GitHub Release Archivist</h2>
-        <p dir="ltr">V0.0.1 · Build 2026.12.25.01</p>
+        <p dir="ltr">v0.0.1 B26.12.25.04</p>
         <p>
           {l(
             "Download GitHub releases, verify files and build local archives.",
@@ -1163,7 +1303,7 @@ function App() {
         </div>
       </dialog>
       <TitleBar
-        settings={() => go(5)}
+        home={() => go(-1)}
         about={() => info.current?.showModal()}
         gradient={gradient}
         dark={dark}
@@ -1220,52 +1360,47 @@ function App() {
           initial={{ opacity: 0, y: 5 }}
           animate={{ opacity: 1, y: 0 }}
         >
-          <header>
-            <h1>{nav[tab]}</h1>
-            <span className="grow" />
-            <span className="state">
-              <i />
-              {packing
-                ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
-                : paused
-                  ? l("Paused", "متوقف مؤقتًا", "Пауза")
-                  : busy
-                    ? t("جارٍ التنزيل", "Downloading")
-                    : t("جاهز", "Ready")}
-            </span>
-          </header>
-          {(msg || hist.error) && (
+          {tab === -1 ? (
+            <div className="landing">
+              <img src="/archivist.png" alt="" draggable={false} />
+              <h1 dir="ltr">
+                GitHub Release Archivist <span>v0.0.1 B26.12.25.04</span>
+              </h1>
+              <p>
+                {l(
+                  "Choose the GitHub releases you need, verify their files and archive them locally.",
+                  "اختر إصدارات GitHub التي تحتاجها، وتحقّق من ملفاتها واحفظها في أرشيف محلي.",
+                  "Выбирайте релизы GitHub, проверяйте файлы и сохраняйте их в локальном архиве.",
+                )}
+              </p>
+              <button className="primary" onClick={() => go(0)}>
+                <FolderDown size={19} />
+                {nav[0]}
+              </button>
+            </div>
+          ) : (
+            <header>
+              <h1>{nav[tab]}</h1>
+              <span className="grow" />
+              <span className="state">
+                <i />
+                {packing
+                  ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
+                  : paused
+                    ? l("Paused", "متوقف مؤقتًا", "Пауза")
+                    : busy
+                      ? t("جارٍ التنزيل", "Downloading")
+                      : t("جاهز", "Ready")}
+              </span>
+            </header>
+          )}
+          {tab !== -1 && (msg || hist.error) && (
             <button className="notice" onClick={() => note("")}>
               {msg || String(hist.error)} ×
             </button>
           )}
           {tab === 0 && (
             <>
-              {!plan && (
-                <div className="welcome">
-                  <img
-                    src="/archivist.png"
-                    alt=""
-                    width="122"
-                    draggable={false}
-                  />
-                  <div>
-                    <small dir="ltr">V0.0.1 · 2026.12.25.01</small>
-                    <h2>GitHub Release Archivist</h2>
-                    <p>
-                      {l(
-                        "Paste a repository link, choose your files and save a verified archive for each release.",
-                        "ألصق رابط المشروع، واختر ملفاتك، واحفظ أرشيفًا موثّقًا لكل إصدار.",
-                        "Вставьте ссылку, выберите файлы и сохраните проверенный архив каждого релиза.",
-                      )}
-                    </p>
-                  </div>
-                  <button onClick={() => go(1)}>
-                    <Layers size={16} />
-                    {nav[1]} · {queue.length}
-                  </button>
-                </div>
-              )}
               <section className="source">
                 <div className="line">
                   <label className="grow">
