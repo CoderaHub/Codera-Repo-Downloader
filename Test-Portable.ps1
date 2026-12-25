@@ -2,9 +2,9 @@ param([string]$AppRoot = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $AppRoot).Path
 $runtime = Join-Path $root 'webview2'
-$exe = Join-Path $root 'GitHub Release Archivist.exe'
+$exe = Join-Path $root 'GitHub Release Archivist v0.0.1 B26.12.25.04.exe'
 if (!(Test-Path -LiteralPath $runtime -PathType Container)) {throw "Missing $runtime"}
-$profile = Join-Path $root ("Work-Space\wv-test-" + [guid]::NewGuid())
+$profile = Join-Path ([IO.Path]::GetTempPath()) ("wv-test-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $profile | Out-Null
 $originalProfile = $env:WEBVIEW2_USER_DATA_FOLDER
 $override = $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER
@@ -30,7 +30,7 @@ try {
     $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = $override
     Start-Sleep -Seconds 2
     $path = (Resolve-Path -LiteralPath $profile).Path
-    if ($path -eq $profile -and $path.StartsWith((Join-Path $root 'Work-Space\wv-test-')) -and !(Get-Item -LiteralPath $path).LinkType) {
+    if ($path -eq $profile -and $path.StartsWith((Join-Path ([IO.Path]::GetTempPath()) 'wv-test-')) -and !(Get-Item -LiteralPath $path).LinkType) {
         Remove-Item -LiteralPath $path -Recurse -Force
     }
 }

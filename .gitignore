@@ -6,4 +6,5 @@ src-tauri/gen/
 *.log
 .env
 GitHub Release Archivist.exe
+GitHub Release Archivist v*.exe
 /webview2/
