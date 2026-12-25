@@ -817,7 +817,9 @@ async fn archive_cli(app: tauri::AppHandle, args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+mod webview;
 fn main() {
+    webview::configure();
     if smoke_mode() {
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_secs(45));
@@ -865,7 +867,7 @@ fn main() {
             shutdown_after_queue
         ])
         .run(tauri::generate_context!())
-        .expect("Unable to launch Archivist")
+        .unwrap_or_else(|e| webview::startup_error(e))
 }
 #[cfg(test)]
 mod tests {
