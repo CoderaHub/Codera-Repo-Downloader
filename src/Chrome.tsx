@@ -5,6 +5,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Check,
   Languages,
+  Info,
+  Settings,
   Minus,
   Square,
   Copy,
@@ -15,10 +17,14 @@ import {
 } from "lucide-react";
 export function TitleBar({
   gradient,
+  settings,
+  about,
   dark,
   toggle,
 }: {
   gradient: GradientState;
+  settings: () => void;
+  about: () => void;
   dark: boolean;
   toggle: () => void;
 }) {
@@ -54,7 +60,13 @@ export function TitleBar({
     <div className="titlebar" dir="ltr">
       <div className="caption" data-tauri-drag-region>
         <span className="mark">
-          <img src="/archivist.png" width={28} height={28} alt="" draggable={false} />
+          <img
+            src="/archivist.png"
+            width={28}
+            height={28}
+            alt=""
+            draggable={false}
+          />
         </span>
         GitHub Release Archivist
       </div>
@@ -80,6 +92,18 @@ export function TitleBar({
           ))}
         </div>
       </details>
+      <button
+        title={l("Information", "معلومات البرنامج", "О программе")}
+        onClick={about}
+      >
+        <Info size={18} />
+      </button>
+      <button
+        title={l("Settings", "الإعدادات", "Настройки")}
+        onClick={settings}
+      >
+        <Settings size={18} />
+      </button>
       <GradientPicker {...gradient} />
       <button
         className="theme"

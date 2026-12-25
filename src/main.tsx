@@ -113,7 +113,8 @@ const defaults = {
   custom: "",
   engine: "zip",
   speed: 0,
-  parallel: 1,
+  parallel: 3,
+  lanes: 4,
   docs: true,
   links: true,
   skip: true,
@@ -136,6 +137,7 @@ type Row = {
   state: string;
   time: number;
   root: string;
+  folder?: string;
   error?: string;
   result?: {
     bytes: number;
@@ -202,7 +204,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
   const eligible = p.releases.filter((r) => c.pre || !r.pre);
   return {
     ...p,
-    releases: p.releases.map((r, i) => {
+    releases: p.releases.map((r) => {
       const v = version(r.tag),
         date = r.date.slice(0, 10);
       const scope =
@@ -210,8 +212,8 @@ function select(p: Plan, c: Config, rows: Row[]) {
           ? r === stable
           : [
               true,
-              i !== 0,
-              i === 0,
+              r !== eligible[0],
+              r === eligible[0],
               r.latest,
               eligible.indexOf(r) < c.last,
               r === stable,
@@ -242,7 +244,8 @@ function select(p: Plan, c: Config, rows: Row[]) {
               {
                 windows:
                   /(?<!dar)win(dows|32|64)?[-_.]|win64|\.(msi|msix|exe)$|win-x/i,
-                linux: /linux|appimage|\.deb|\.rpm/i,
+                linux:
+                  /linux|appimage|\.deb|\.rpm|flatpak|ubuntu|debian|fedora|\.snap$|\.pkg\.tar\.zst$/i,
                 mac: /mac|darwin|osx|\.dmg/i,
                 android: /android|\.apk/i,
                 ios: /ios|\.ipa/i,
@@ -325,13 +328,34 @@ function App() {
     ar = i.language === "ar",
     t = (a: string, b: string) =>
       ar ? a : i.language === "ru" ? (ru[b] ?? b) : b;
-  const { cfg: c, dark, profiles, queue, watched } = store();
+  const { cfg, dark, profiles, queue, watched } = store();
+  const c = React.useMemo(() => ({ ...defaults, ...cfg }), [cfg]);
+  const l = (en: string, arabic: string, russian: string) =>
+    ar ? arabic : i.language === "ru" ? russian : en;
   const gradient = useGradient(dark);
   const patch = (v: Partial<Config>) => {
+    if (v.lanes !== undefined) v.lanes = Math.min(6, Math.max(1, v.lanes));
     if (v.parallel !== undefined)
       v.parallel = Math.min(6, Math.max(1, v.parallel));
     set((s) => ({ cfg: { ...s.cfg, ...v } }));
-    if (plan) {
+    if (
+      plan &&
+      Object.keys(v).some(
+        (key) =>
+          ![
+            "engine",
+            "speed",
+            "docs",
+            "links",
+            "parallel",
+            "lanes",
+            "watch",
+            "auto",
+            "template",
+            "custom",
+          ].includes(key),
+      )
+    ) {
       try {
         show(select(plan, { ...c, ...v }, rows));
       } catch (e) {
@@ -349,13 +373,152 @@ function App() {
     [expanded, expand] = useState(""),
     [label, title] = useState(""),
     [filter, search] = useState(""),
-    [progress, update] = useState({
-      id: "",
-      file: "",
-      done: 0,
-      size: 0,
-      rate: 0,
-    });
+    [progress, update] = useState<Record<string, Sample>>({}),
+    [packing, pack] = useState(false),
+    [target, choose] = useState<{ job: Job; path: string } | null>(null);
+  type Sample = {
+    id: string;
+    file: string;
+    state: string;
+    done: number;
+    size: number;
+    rate: number;
+    wait: number;
+    at: number;
+  };
+  const info = useRef<HTMLDialogElement>(null),
+    removal = useRef<HTMLDialogElement>(null);
+  const [workspace, setWorkspace] = useState({ id: "", folder: "" });
+  const pendingDelete = useRef<boolean | null>(null);
+  const [now, clock] = useState(Date.now);
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => clock(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [busy]);
+  const removeLabel = l("Remove", "إزالة", "Удалить");
+  function ask(job: Job, path: string) {
+    choose({ job, path });
+    removal.current?.showModal();
+  }
+  async function erase(id: string, files: boolean) {
+    try {
+      await invoke("remove_record", { id, files });
+      await hist.refetch();
+    } catch (e) {
+      note(String(e));
+    }
+  }
+  async function discard(files: boolean) {
+    if (!target) return;
+    const id = target.job.id;
+    removal.current?.close();
+    power.current = false;
+    setShutdown(false);
+    if (id === busy) {
+      pendingDelete.current = files;
+      try {
+        await invoke("control", { id, action: "cancel" });
+        pause(false);
+      } catch (e) {
+        pendingDelete.current = null;
+        note(String(e));
+      }
+    } else {
+      set((s) => ({ queue: s.queue.filter((j) => j.id !== id) }));
+      if (rows.some((h) => h.job.id === id)) await erase(id, files);
+    }
+  }
+  function meter(j: Job) {
+    const list = j.r.files
+      .filter((a) => a.selected)
+      .map((a) => {
+        const p = progress[a.name];
+        return {
+          name: a.name,
+          size: p?.size || a.size,
+          done: p?.done || 0,
+          rate: !paused && p && now - p.at < 2500 ? p.rate : 0,
+          state: p?.state || "queued",
+          wait: p ? Math.max(0, p.wait - Math.floor((now - p.at) / 1000)) : 0,
+        };
+      });
+    const sum = (k: "done" | "size" | "rate") =>
+      list.reduce((n, v) => n + v[k], 0);
+    const total = list.every((v) => v.size) ? sum("size") : 0,
+      done = sum("done"),
+      rate = sum("rate");
+    const duration = (seconds: number) =>
+      [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map((v) => String(v).padStart(2, "0"))
+        .join(":");
+    const states: Record<string, string> = {
+      queued: l("Queued", "بالانتظار", "В очереди"),
+      connecting: l("Connecting", "جارٍ الاتصال", "Подключение"),
+      retry: l("Retry in", "إعادة المحاولة بعد", "Повтор через"),
+      checking: l("Verifying", "جارٍ التحقق", "Проверка"),
+      done: l("Verified", "تم التحقق", "Проверено"),
+      downloading: t("جارٍ التنزيل", "Downloading"),
+      failed: l("Failed", "فشل", "Ошибка"),
+    };
+    const pct = (n: number, m: number) =>
+      m ? Math.min(100, (n * 100) / m).toFixed(1) + "%" : "—";
+    return (
+      <div className="metrics">
+        <div className="stats">
+          {[
+            [l("Downloaded", "تم تنزيل", "Загружено"), bytes(done)],
+            [
+              l("Total size", "الحجم الكلي", "Размер"),
+              total ? bytes(total) : "—",
+            ],
+            [l("Speed", "السرعة الحالية", "Скорость"), bytes(rate) + "/s"],
+            [
+              l("Time left", "الوقت المتبقي", "Осталось"),
+              rate && total
+                ? duration(Math.ceil(Math.max(0, total - done) / rate))
+                : "—",
+            ],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <b dir="ltr">{v}</b>
+            </div>
+          ))}
+        </div>
+        <div className="line">
+          <strong>
+            {packing
+              ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
+              : paused
+                ? l("Paused", "متوقف مؤقتًا", "Пауза")
+                : pct(done, total)}
+          </strong>
+          <progress max={total || 1} value={total ? done : undefined} />
+          <span dir="ltr">
+            {list.filter((v) => v.state === "done").length}/{list.length}
+          </span>
+        </div>
+        {list.map((v) => (
+          <div className="sample" key={v.name}>
+            <div className="line">
+              <b dir="ltr" className="grow">
+                {v.name}
+              </b>
+              <small>
+                {states[v.state]} {v.state === "retry" && v.wait + "s"}
+              </small>
+            </div>
+            <div dir="ltr">
+              {bytes(v.done)} / {v.size ? bytes(v.size) : "—"} ·{" "}
+              {pct(v.done, v.size)} · {bytes(v.rate)}/s
+            </div>
+            <progress max={v.size || 1} value={v.size ? v.done : undefined} />
+          </div>
+        ))}
+      </div>
+    );
+  }
   const hist = useQuery({
     queryKey: ["history"],
     queryFn: () => invoke<Row[]>("history"),
@@ -380,7 +543,12 @@ function App() {
     mutationFn: async () =>
       invoke<Plan>("analyze", { repo: repo.trim(), dir: c.dir }),
     onSuccess: (p) => {
-      show(select(p, c, rows));
+      try {
+        show(select(p, c, rows));
+      } catch (e) {
+        note(String(e));
+        return;
+      }
       note("");
     },
     onError: (e) => note(String(e)),
@@ -392,8 +560,16 @@ function App() {
   }, [i.language]);
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
-    const un = listen<typeof progress>("progress", (e) => update(e.payload));
+    const un = listen<Sample>("progress", ({ payload: p }) =>
+      update((old) => ({ ...old, [p.file]: { ...p, at: Date.now() } })),
+    );
+    const work = listen<{ id: string; folder: string }>("workspace", (e) =>
+      setWorkspace(e.payload),
+    );
+    const phase = listen("phase", () => pack(true));
     return () => {
+      work.then((f) => f());
+      phase.then((f) => f());
       un.then((f) => f());
     };
   }, []);
@@ -401,16 +577,35 @@ function App() {
     if (!queue.length || lock.current || !hist.isSuccess || paused) return;
     const job = queue[0];
     lock.current = true;
+    update({});
+    pack(false);
     running(job.id);
     const done = rows.some((h) => h.job.id === job.id && h.state === "done");
     (done ? Promise.resolve() : invoke("run_job", { job }))
       .catch((e) => {
         power.current = false;
         setShutdown(false);
-        note(String(e));
+        if (pendingDelete.current === null)
+          note(
+            String(e).includes("Cancelled")
+              ? l(
+                  "Stopped · resume from History",
+                  "توقف التنزيل، ويمكن استئنافه من السجل",
+                  "Остановлено · продолжите из истории",
+                )
+              : String(e),
+          );
       })
       .finally(async () => {
-        await hist.refetch();
+        if (removal.current?.dataset.job === job.id) removal.current.close();
+        const refreshed = await hist.refetch();
+        if (pendingDelete.current !== null) {
+          const files = pendingDelete.current;
+          pendingDelete.current = null;
+          if (refreshed.data?.some((h) => h.job.id === job.id))
+            await erase(job.id, files);
+        }
+        pack(false);
         lock.current = false;
         running("");
         set((s) => ({ queue: s.queue.filter((q) => q.id !== job.id) }));
@@ -681,6 +876,44 @@ function App() {
         {flag("links", t("الاختصارات", "Shortcuts"))}
         {flag("skip", t("تخطي المحفوظ", "Skip archived"))}
       </div>
+      <div className="wrap quick">
+        <small>
+          {l("Platform + source", "المنصة مع المصدر", "Платформа и код")}
+        </small>
+        {["Linux", "Windows", "macOS"].map((label, k) => (
+          <button
+            key={k}
+            aria-pressed={
+              c.profile !== 0 &&
+              c.profile !== 2 &&
+              c.os === ["linux", "windows", "mac"][k] &&
+              c.arch === "all" &&
+              c.stable === "setup,portable,archive,unknown,source"
+            }
+            onClick={() => {
+              const types = "setup,portable,archive,unknown,source";
+              patch({
+                profile: c.profile < 2 ? 1 : 3,
+                os: ["linux", "windows", "mac"][k],
+                arch: "all",
+                stable: types,
+                beta: types,
+                pattern: "",
+                exclude: "",
+              });
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          onClick={() =>
+            patch({ profile: c.profile < 2 ? 0 : 2, pattern: "", exclude: "" })
+          }
+        >
+          {l("All assets", "كل الأصول", "Все файлы")}
+        </button>
+      </div>
       {rules}
     </>
   );
@@ -790,7 +1023,7 @@ function App() {
     }
   }
   function retry(j: Job, fresh = false) {
-    invoke("control", { id: j.id, action: "resume" });
+    if (queue.some((q) => q.id === j.id) && !fresh) return;
     const job = fresh ? { ...j, id: uid(), batch: uid() } : j;
     if (!queue.some((x) => x.id === job.id)) {
       set((s) => ({ queue: [...s.queue, job] }));
@@ -811,10 +1044,12 @@ function App() {
         <em>
           {t(
             (
-              { done: "مكتمل", failed: "فشل", active: "قيد التنفيذ" } as Record<
-                string,
-                string
-              >
+              {
+                cancelled: "متوقف",
+                done: "مكتمل",
+                failed: "فشل",
+                active: "قيد التنفيذ",
+              } as Record<string, string>
             )[h.state] || h.state,
             h.state,
           )}
@@ -835,12 +1070,35 @@ function App() {
             {t("تحقق", "Audit")}
           </button>
         )}
-        <button onClick={() => retry(h.job, !!h.result)}>
+        <button
+          title={removeLabel}
+          disabled={queue.some((q) => q.id === h.job.id)}
+          onClick={() => ask(h.job, h.result?.path || h.folder || h.root)}
+        >
+          <Trash2 size={16} />
+        </button>
+        <button
+          disabled={queue.some((q) => q.id === h.job.id)}
+          onClick={() => retry(h.job, !!h.result)}
+        >
           <RotateCcw size={16} />
           {h.result ? t("نسخة جديدة", "Rebuild") : t("استئناف", "Resume")}
         </button>
       </div>
       <p dir="ltr">{h.result?.path || h.error || h.root}</p>
+      {h.result && (
+        <details>
+          <summary>
+            {h.result.count} {t("ملف", "files")} ·{" "}
+            {l("Verification details", "تفاصيل التحقق", "Сведения о проверке")}
+          </summary>
+          {Object.entries(h.result.hashes).map(([file, digest]) => (
+            <p dir="ltr" key={file}>
+              <b>{file}</b> · <code>{digest}</code>
+            </p>
+          ))}
+        </details>
+      )}
       <small>{new Date(h.time * 1000).toLocaleString()}</small>
     </article>
   );
@@ -850,7 +1108,63 @@ function App() {
       style={gradient.style}
       data-gradient={gradient.choice.id}
     >
+      <dialog ref={info} className="about">
+        <img src="/archivist.png" width="112" alt="" />
+        <h2>GitHub Release Archivist</h2>
+        <p dir="ltr">V0.0.1 · Build 2026.12.25.01</p>
+        <p>
+          {l(
+            "Download GitHub releases, verify files and build local archives.",
+            "تنزيل إصدارات GitHub والتحقق من الملفات وأرشفتها محليًا.",
+            "Загрузка, проверка и архивация релизов GitHub.",
+          )}
+        </p>
+        <small>Rust · Tauri v2 · React · WebView2</small>
+        <form method="dialog">
+          <button className="primary">{l("Close", "إغلاق", "Закрыть")}</button>
+        </form>
+      </dialog>
+      <dialog ref={removal} data-job={target?.job.id}>
+        <h2>
+          {removeLabel} · {target?.job.name}
+        </h2>
+        <p dir="ltr">
+          {target && target.job.id === busy && workspace.id === busy
+            ? workspace.folder
+            : target?.path}
+        </p>
+        <p>
+          {l(
+            "Removal stops this download. Disk deletion permanently removes only this release, including partial files.",
+            "الإزالة توقف هذا التنزيل. الحذف من القرص يزيل ملفات هذا الإصدار فقط نهائيًا، بما فيها الأجزاء غير المكتملة.",
+            "Загрузка остановится. Удаление с диска навсегда удаляет только этот релиз, включая неполные файлы.",
+          )}
+        </p>
+        <div className="wrap">
+          <button onClick={() => removal.current?.close()}>
+            {l("Cancel", "رجوع", "Отмена")}
+          </button>
+          <button onClick={() => discard(false)}>
+            {l("Remove from list", "إزالة من القائمة فقط", "Убрать из списка")}
+          </button>
+          {target &&
+            ((target.job.id === busy && workspace.id === busy && !packing) ||
+              rows.some(
+                (h) => h.job.id === target.job.id && h.job.id !== busy,
+              )) && (
+              <button className="danger" onClick={() => discard(true)}>
+                {l(
+                  "Delete release from disk",
+                  "حذف الإصدار من القرص",
+                  "Удалить с диска",
+                )}
+              </button>
+            )}
+        </div>
+      </dialog>
       <TitleBar
+        settings={() => go(5)}
+        about={() => info.current?.showModal()}
         gradient={gradient}
         dark={dark}
         toggle={() => set({ dark: !dark })}
@@ -858,7 +1172,13 @@ function App() {
       <aside>
         <div className="brand" dir="ltr">
           <div className="logo">
-            <img src="/archivist.png" width={48} height={48} alt="" draggable={false} />
+            <img
+              src="/archivist.png"
+              width={48}
+              height={48}
+              alt=""
+              draggable={false}
+            />
           </div>
           <div>
             Release
@@ -905,7 +1225,13 @@ function App() {
             <span className="grow" />
             <span className="state">
               <i />
-              {busy ? t("جارٍ التنزيل", "Downloading") : t("جاهز", "Ready")}
+              {packing
+                ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
+                : paused
+                  ? l("Paused", "متوقف مؤقتًا", "Пауза")
+                  : busy
+                    ? t("جارٍ التنزيل", "Downloading")
+                    : t("جاهز", "Ready")}
             </span>
           </header>
           {(msg || hist.error) && (
@@ -915,6 +1241,31 @@ function App() {
           )}
           {tab === 0 && (
             <>
+              {!plan && (
+                <div className="welcome">
+                  <img
+                    src="/archivist.png"
+                    alt=""
+                    width="122"
+                    draggable={false}
+                  />
+                  <div>
+                    <small dir="ltr">V0.0.1 · 2026.12.25.01</small>
+                    <h2>GitHub Release Archivist</h2>
+                    <p>
+                      {l(
+                        "Paste a repository link, choose your files and save a verified archive for each release.",
+                        "ألصق رابط المشروع، واختر ملفاتك، واحفظ أرشيفًا موثّقًا لكل إصدار.",
+                        "Вставьте ссылку, выберите файлы и сохраните проверенный архив каждого релиза.",
+                      )}
+                    </p>
+                  </div>
+                  <button onClick={() => go(1)}>
+                    <Layers size={16} />
+                    {nav[1]} · {queue.length}
+                  </button>
+                </div>
+              )}
               <section className="source">
                 <div className="line">
                   <label className="grow">
@@ -1048,7 +1399,12 @@ function App() {
                         "سيُنشأ مجلد جديد لتفادي التعارض · ",
                         "A unique folder will be created · ",
                       )}
-                    {plan.releases.length} {t("إصدار", "releases")} ·{" "}
+                    {
+                      plan.releases.filter((r) =>
+                        r.files.some((a) => a.selected),
+                      ).length
+                    }{" "}
+                    / {plan.releases.length} {t("إصدار", "releases")} ·{" "}
                     {files.length} {t("ملف", "files")} · {bytes(size)}
                     {files.some((a) => a.source)
                       ? " + " + t("حجم المصدر غير معلوم", "source size unknown")
@@ -1095,6 +1451,26 @@ function App() {
                               <tr>
                                 <td colSpan={5}>
                                   <strong>{nameOf(plan, r, c)}</strong>
+                                  <div className="wrap">
+                                    <button
+                                      onClick={() => toggle(r.tag, -1, true)}
+                                    >
+                                      {l(
+                                        "Select all",
+                                        "تحديد الكل",
+                                        "Выбрать всё",
+                                      )}
+                                    </button>
+                                    <button
+                                      onClick={() => toggle(r.tag, -1, false)}
+                                    >
+                                      {l(
+                                        "Clear",
+                                        "إلغاء التحديد",
+                                        "Снять выбор",
+                                      )}
+                                    </button>
+                                  </div>
                                   <p>{r.body.slice(0, 260)}</p>
                                   {r.files.map((a, k) => (
                                     <label className="check file" key={k}>
@@ -1149,27 +1525,16 @@ function App() {
                     </button>
                   </footer>
                 </section>
-              ) : (
-                <article className="empty">
-                  <Tray />
-                  <div>
-                    <strong>{t("معاينة الإصدارات", "Release preview")}</strong>
-                    <p>
-                      {t(
-                        "أدخل الرابط واضغط على تحليل لمراجعة الملفات قبل التنزيل.",
-                        "Enter a URL and analyze it to review files before download.",
-                      )}
-                    </p>
-                  </div>
-                </article>
-              )}
+              ) : null}
             </>
           )}
           {tab === 1 && (
             <>
               <div className="line">
                 <button
+                  disabled={packing}
                   onClick={() => {
+                    if (packing) return;
                     if (busy)
                       invoke("control", {
                         id: busy,
@@ -1223,35 +1588,40 @@ function App() {
                         <ArrowUp />
                       </button>
                     )}
+                    {busy === j.id && (
+                      <button
+                        disabled={packing}
+                        onClick={() => {
+                          power.current = false;
+                          setShutdown(false);
+                          invoke("control", { id: j.id, action: "cancel" })
+                            .then(() => pause(false))
+                            .catch((e) => note(String(e)));
+                        }}
+                      >
+                        {l("Stop", "إيقاف", "Остановить")}
+                      </button>
+                    )}
                     <button
-                      onClick={() => {
-                        power.current = false;
-                        setShutdown(false);
-                        if (j.id === busy) {
-                          invoke("control", { id: j.id, action: "cancel" });
-                          pause(false);
-                        } else
-                          set({ queue: queue.filter((x) => x.id !== j.id) });
-                      }}
+                      disabled={busy === j.id && packing}
+                      title={removeLabel}
+                      onClick={() =>
+                        ask(
+                          j,
+                          rows.find((h) => h.job.id === j.id)?.folder || j.dir,
+                        )
+                      }
                     >
                       <Trash2 size={17} />
                     </button>
                   </div>
-                  {j.id === busy && progress.id === busy && (
-                    <>
-                      <p dir="ltr">
-                        {progress.file} · {bytes(progress.done)} ·{" "}
-                        {bytes(progress.rate)}/s
-                      </p>
-                      <progress
-                        max={progress.size || 1}
-                        value={progress.size ? progress.done : undefined}
-                      />
-                    </>
-                  )}
+                  {j.id === busy && meter(j)}
                 </article>
               ))}
-              {rows.slice(0, 3).map(report)}
+              {rows
+                .filter((h) => !queue.some((q) => q.id === h.job.id))
+                .slice(0, 3)
+                .map(report)}
             </>
           )}
           {tab === 2 && (
@@ -1387,8 +1757,33 @@ function App() {
           )}
           {tab === 5 && (
             <section>
+              <h3>
+                <Settings size={18} />
+                {l(
+                  "Download defaults",
+                  "إعدادات التنزيل الافتراضية",
+                  "Параметры загрузок",
+                )}
+              </h3>
+              <p>
+                {l(
+                  "New jobs only. Large files with published hashes can use parallel ranges when speed is unlimited. Concurrent files share the connections.",
+                  "للمهام الجديدة. يمكن تقسيم الملفات الكبيرة ذات البصمة المنشورة عند عدم تحديد السرعة. تتشارك الملفات المتزامنة الاتصالات.",
+                  "Для новых задач. Крупные файлы с хешем можно загружать по частям без ограничения скорости.",
+                )}
+              </p>
+              {options}
               {folder}
               <div className="grid2">
+                {field(
+                  "lanes",
+                  l(
+                    "Connections per release · 1–6",
+                    "اتصالات الإصدار · من 1 إلى 6",
+                    "Соединений на релиз · 1–6",
+                  ),
+                  "number",
+                )}
                 {field(
                   "speed",
                   t(
