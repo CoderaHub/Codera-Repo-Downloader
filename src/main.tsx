@@ -9,7 +9,7 @@ import {
   PackageOpen,
   Shield,
   HardDrive,
-  PanelLeft,
+  House,
 } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -980,6 +980,10 @@ function App() {
       <small dir="ltr">
         {
           "{ProjectName} {Repository} {Owner} {Version} {Tag} {PublishDate} {ReleaseType} {CustomName}"
+        }
+      </small>
+    </details>
+  );
   const repositoryKey = (
     plan?.repo ||
     repo
@@ -990,10 +994,10 @@ function App() {
       .join("/")
       .replace(/\.git$/i, "")
   ).toLowerCase();
-        }
-      </small>
-    </details>
-  );
+  const options = (
+    <>
+      <div className="grid2">
+        {pick("profile", t("قالب التنزيل", "Download profile"), modes)}
         {c.engine !== "none" &&
           pick(
             "engine",
@@ -1011,10 +1015,6 @@ function App() {
           )}
       </div>
       <div className="grid2 naming">
-  const options = (
-    <>
-      <div className="grid2">
-        {pick("profile", t("قالب التنزيل", "Download profile"), modes)}
         {pick(
           "naming",
           l("Project name", "اسم المشروع", "Имя проекта"),
@@ -1048,6 +1048,10 @@ function App() {
                   },
                 })
               }
+            />
+          </label>
+        )}
+      </div>
       {plan && plan.releases.length > 0 && (
         <small className="preview" dir="ltr">
           {projectName(plan.repo, c)} /{" "}
@@ -1060,7 +1064,7 @@ function App() {
           {c.engine === "none" ? "" : ".zip"}
         </small>
       )}
-            />
+      <div className="wrap">
         <label className="check">
           <input
             type="checkbox"
@@ -1075,10 +1079,6 @@ function App() {
           />
           {l("Compress files", "ضغط الملفات", "Сжимать файлы")}
         </label>
-          </label>
-        )}
-      </div>
-      <div className="wrap">
         <label className="check">
           <input
             type="checkbox"
@@ -1496,7 +1496,6 @@ function App() {
         </div>
       </dialog>
       <TitleBar
-        home={() => go(-1)}
         about={() => info.current?.showModal()}
         gradient={gradient}
         dark={dark}
@@ -1504,15 +1503,11 @@ function App() {
       />
       <div className="tools" onClick={(e) => e.stopPropagation()}>
         <button
-          className="fold"
-          title={l("Toggle sidebar", "طي أو توسيع الشريط", "Боковая панель")}
-          aria-expanded={!fold}
-          onClick={() => {
-            localStorage.fold = fold ? "0" : "1";
-            collapse(!fold);
-          }}
+          className="home-key"
+          title={l("Home", "الرئيسية", "Главная")}
+          onClick={() => navigate(-1)}
         >
-          <PanelLeft size={18} />
+          <House size={20} />
         </button>
         <button aria-expanded={menu} onClick={() => openMenu(!menu)}>
           <Menu size={17} />
@@ -1536,35 +1531,42 @@ function App() {
           </div>
         )}
       </div>
-      <aside inert={fold}>
-        <div className="brand" dir="ltr">
-          <div className="logo">
-            <img
-              src="/archivist.png"
-              width={48}
-              height={48}
-              alt=""
-              draggable={false}
-            />
-          </div>
-          <div>
-            Release
-            <br />
-            Archivist
-          </div>
+      <aside>
+        <div className="workspace">
+          <span>{t("مساحة العمل", "Workspace")}</span>{" "}
+          <button
+            className="fold"
+            title={l("Toggle sidebar", "طي أو توسيع الشريط", "Боковая панель")}
+            aria-expanded={!fold}
+            onClick={() => {
+              localStorage.fold = fold ? "0" : "1";
+              collapse(!fold);
+            }}
+          >
+            <svg
+              width="23"
+              height="23"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path className="rail" d="M9 5V19" />
+              <path className="arrow" d="M17 9L14 12L17 15" />
+            </svg>
+          </button>
         </div>
         {nav.map((n, k) => {
           const I = icons[k];
           return (
             <React.Fragment key={k}>
-              {(k === 0 || k === 4) && (
-                <small>
-                  {k === 0
-                    ? t("مساحة العمل", "Workspace")
-                    : t("التفضيلات", "Preferences")}
-                </small>
-              )}
+              {k === 4 && <small>{t("التفضيلات", "Preferences")}</small>}
               <button
+                title={n}
+                aria-label={n}
                 className={tab === k ? "active" : ""}
                 key={n}
                 onClick={() => navigate(k)}
@@ -1901,8 +1903,6 @@ function App() {
                       })}
                     </tbody>
                   </table>
-                  <footer>
-                    <button
                   {visibleRows < plan.releases.length && (
                     <button
                       className="more"
@@ -1916,6 +1916,8 @@ function App() {
                       · {visibleRows}/{plan.releases.length}
                     </button>
                   )}
+                  <footer>
+                    <button
                       className="primary"
                       disabled={!files.length || !c.dir}
                       onClick={() => {

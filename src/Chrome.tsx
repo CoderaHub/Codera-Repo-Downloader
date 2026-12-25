@@ -6,24 +6,22 @@ import {
   Check,
   Languages,
   Info,
-  House,
   Minus,
   Square,
   Copy,
   X,
   Sun,
   Moon,
-  ChevronDown,
 } from "lucide-react";
 export function TitleBar({
   gradient,
-  home,
+
   about,
   dark,
   toggle,
 }: {
   gradient: GradientState;
-  home: () => void;
+
   about: () => void;
   dark: boolean;
   toggle: () => void;
@@ -58,19 +56,12 @@ export function TitleBar({
   const languages = { en: "English", ar: "العربية", ru: "Русский" };
   return (
     <div className="titlebar" dir="ltr">
-      <button
-        className="home-key"
-        title={l("Home", "الرئيسية", "Главная")}
-        onClick={home}
-      >
-        <House size={18} />
-      </button>
       <div className="caption" data-tauri-drag-region>
         <span className="mark">
           <img
             src="/archivist.png"
-            width={28}
-            height={28}
+            width={36}
+            height={36}
             alt=""
             draggable={false}
           />
@@ -80,18 +71,10 @@ export function TitleBar({
           v0.0.1
         </button>
       </div>
-      <button
-        title={l("Information", "معلومات البرنامج", "О программе")}
-        onClick={about}
-      >
-        <Info size={18} />
-      </button>
       <GradientPicker {...gradient} />{" "}
       <details ref={menu} className="languages">
         <summary title={l("Language", "اللغة", "Язык")}>
-          <Languages size={17} />
-          {languages[i.language as keyof typeof languages]}
-          <ChevronDown size={13} />
+          <Languages size={21} />
         </summary>
         <div>
           {Object.entries(languages).map(([code, name]) => (
@@ -110,6 +93,12 @@ export function TitleBar({
         </div>
       </details>
       <button
+        title={l("Information", "معلومات البرنامج", "О программе")}
+        onClick={about}
+      >
+        <Info size={21} strokeWidth={2.4} />
+      </button>
+      <button
         className="theme"
         title={
           dark
@@ -118,7 +107,11 @@ export function TitleBar({
         }
         onClick={toggle}
       >
-        {dark ? <Sun size={18} /> : <Moon size={18} />}
+        {dark ? (
+          <Sun size={24} strokeWidth={2.3} />
+        ) : (
+          <Moon size={23} strokeWidth={2.3} />
+        )}
       </button>
       <button
         title={l("Minimize", "تصغير", "Свернуть")}
