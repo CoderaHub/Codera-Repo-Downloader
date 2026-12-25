@@ -334,7 +334,6 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
     }));
   set((s) => ({ queue: [...s.queue, ...jobs] }));
   return batch;
-
 }
 function Button({
   asChild = false,
@@ -504,7 +503,10 @@ function App() {
           size: p?.size || a.size,
           done: p?.done || 0,
           rate: !paused && p && now - p.at < 2500 ? p.rate : 0,
-          state: p?.state || "queued",
+          state:
+            p?.state === "downloading" && !paused && now - p.at > 2500
+              ? "waiting"
+              : p?.state || "queued",
           wait: p ? Math.max(0, p.wait - Math.floor((now - p.at) / 1000)) : 0,
         };
       });
@@ -518,6 +520,7 @@ function App() {
         .map((v) => String(v).padStart(2, "0"))
         .join(":");
     const states: Record<string, string> = {
+      waiting: l("Waiting for data", "بانتظار البيانات", "Ожидание данных"),
       queued: l("Queued", "بالانتظار", "В очереди"),
       connecting: l("Connecting", "جارٍ الاتصال", "Подключение"),
       retry: l("Retry in", "إعادة المحاولة بعد", "Повтор через"),
@@ -535,9 +538,16 @@ function App() {
             [l("Downloaded", "تم تنزيل", "Загружено"), bytes(done)],
             [
               l("Total size", "الحجم الكلي", "Размер"),
-              total ? bytes(total) : "—",
+              total
+                ? bytes(total)
+                : sum("size")
+                  ? bytes(sum("size")) + " + ?"
+                  : "—",
             ],
-            [l("Speed", "السرعة الحالية", "Скорость"), bytes(rate) + "/s"],
+            [
+              l("Speed", "السرعة الحالية", "Скорость"),
+              packing ? "—" : bytes(rate) + "/s",
+            ],
             [
               l("Time left", "الوقت المتبقي", "Осталось"),
               rate && total
@@ -554,7 +564,13 @@ function App() {
         <div className="line">
           <strong>
             {packing
-              ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
+              ? j.engine === "none"
+                ? l("Saving files", "حفظ الملفات", "Сохранение")
+                : l(
+                    "Packing and verifying",
+                    "ضغط الأرشيف وفحصه",
+                    "Упаковка и проверка",
+                  )
               : paused
                 ? l("Paused", "متوقف مؤقتًا", "Пауза")
                 : pct(done, total)}
@@ -576,7 +592,10 @@ function App() {
             </div>
             <div dir="ltr">
               {bytes(v.done)} / {v.size ? bytes(v.size) : "—"} ·{" "}
-              {pct(v.done, v.size)} · {bytes(v.rate)}/s
+              {pct(v.done, v.size)}{" "}
+              {v.state === "downloading" && !paused
+                ? " · " + bytes(v.rate) + "/s"
+                : ""}
             </div>
             <progress max={v.size || 1} value={v.size ? v.done : undefined} />
           </div>
@@ -959,7 +978,11 @@ function App() {
           "engine",
           t("محرك الأرشفة", "Archive engine"),
           [
-            t("ضغط مدمج · أفضل", "Built-in Zip · best"),
+            l(
+              "Built-in Zip · fast",
+              "ضغط مدمج · سريع",
+              "Встроенный Zip · быстро",
+            ),
             "WinRAR",
             "7-Zip",
             t("مجلد فقط", "Folder only"),
