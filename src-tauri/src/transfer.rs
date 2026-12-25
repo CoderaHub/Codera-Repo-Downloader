@@ -10,11 +10,7 @@ fn header(r: &reqwest::Response, k: &str) -> String {
         .unwrap_or("")
         .to_owned()
 }
-fn response(r: &reqwest::Response) -> Result<()> {
-    let code = r.status().as_u16();
-    if matches!(code, 200 | 206) {
-        return Ok(());
-    }
+pub(super) fn rate_delay(r: &reqwest::Response) -> Option<u64> {
     let wait = header(r, "retry-after").parse::<u64>().ok().or_else(|| {
         if header(r, "x-ratelimit-remaining") != "0" {
             return None;
@@ -31,6 +27,14 @@ fn response(r: &reqwest::Response) -> Result<()> {
                 ),
         )
     });
+    wait.map(|v| v.max(1))
+}
+fn response(r: &reqwest::Response) -> Result<()> {
+    let code = r.status().as_u16();
+    if matches!(code, 200 | 206) {
+        return Ok(());
+    }
+    let wait = rate_delay(r);
     if let Some(wait) = wait {
         bail!("wait {}", wait.max(1))
     }
@@ -286,21 +290,38 @@ pub(super) async fn fetch(
     lanes: usize,
     limit: u64,
 ) -> Result<String> {
+    controlled(c,a,path,lanes,limit,||status(app,&j.id),|state,done,size,rate,wait|{
+        let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,"size":size,"rate":rate,"wait":wait}));
+    }).await
+}
+async fn controlled(
+    c: &Client,
+    a: &Asset,
+    path: &Path,
+    lanes: usize,
+    limit: u64,
+    control: impl Fn() -> String,
+    mut emit: impl FnMut(&str, u64, u64, u64, u64),
+) -> Result<String> {
     ensure!(official(&Url::parse(&a.url)?), "Untrusted host");
     loop {
-        ready(app, &j.id).await?;
-        let task = transfer(c, a, path, lanes, limit, |state, done, size, rate, wait| {
-            let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,"size":size,"rate":rate,"wait":wait}));
-        });
+        match control().as_str() {
+            "pause" => {
+                sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            "cancel" => bail!("Cancelled"),
+            _ => {}
+        }
+        let task = transfer(c, a, path, lanes, limit, &mut emit);
         tokio::pin!(task);
         loop {
             tokio::select! {
             result=&mut task=>return result.with_context(||a.name.clone()),
-            _=sleep(Duration::from_millis(150))=>if matches!(status(app,&j.id).as_str(),"pause"|"cancel"){break}
+            _=sleep(Duration::from_millis(100))=>if matches!(control().as_str(),"pause"|"cancel"){break}
             }
         }
     }
 }
-
 #[cfg(test)]
 include!("network_tests.rs");

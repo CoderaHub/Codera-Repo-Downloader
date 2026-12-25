@@ -89,38 +89,40 @@ async fn api(c: &Client, key: &str) -> Result<Value> {
     if let Ok(token) = std::env::var("GITHUB_TOKEN") {
         req = req.bearer_auth(token)
     }
-    let mut attempts = 0;
-    let res = loop {
-        let response = req.try_clone().context("Invalid API request")?.send().await;
-        if attempts >= 3 {
-            return response?
-                .error_for_status()?
-                .json()
-                .await
-                .map_err(Into::into);
-        }
-        match response {
-            Ok(r) if r.status().is_server_error() || r.status() == 429 => {
-                let wait = r
-                    .headers()
-                    .get("retry-after")
-                    .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-                    .unwrap_or(1 << attempts);
-                ensure!(wait <= 30, "GitHub rate limit · retry after {wait}s");
-                tokio::time::sleep(Duration::from_secs(wait)).await;
+    api_request(req, key).await
+}
+async fn api_request(req: reqwest::RequestBuilder, key: &str) -> Result<Value> {
+    for attempt in 0..4 {
+        let res = match req.try_clone().context("Invalid API request")?.send().await {
+            Ok(res) => res,
+            Err(e) if attempt == 3 => return Err(e.into()),
+            Err(_) => {
+                tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
+                continue;
             }
-            Ok(r) => break r,
-            Err(_) => tokio::time::sleep(Duration::from_secs(1 << attempts)).await,
+        };
+        if res.status().is_success() {
+            return Ok(res.json().await?);
         }
-        attempts += 1;
-    };
-    ensure!(
-        res.status().is_success(),
-        "GitHub {} · {}",
-        res.status(),
-        key
-    );
-    Ok(res.json().await?)
+        let status = res.status();
+        let delay = transfer::rate_delay(&res);
+        let body = res.json::<Value>().await.unwrap_or_default();
+        let reason = s(&body, "message");
+        let secondary = reason.to_lowercase().contains("secondary rate limit");
+        let limited = status.as_u16() == 429
+            || status.as_u16() == 403
+                && (delay.is_some() || secondary || reason.to_lowercase().contains("rate limit"));
+        if limited || status.is_server_error() {
+            let wait = delay.unwrap_or(if limited { 60 } else { 1 << attempt });
+            if attempt == 3 || wait > 60 {
+                bail!("GitHub {status} · {key} · {reason} · retry after {wait}s")
+            }
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        } else {
+            bail!("GitHub {status} · {key} · {reason}")
+        }
+    }
+    bail!("GitHub retries exhausted")
 }
 fn segment(tag: &str) -> String {
     let mut u = Url::parse("https://github.com/").unwrap();

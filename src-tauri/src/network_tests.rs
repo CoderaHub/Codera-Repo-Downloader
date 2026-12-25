@@ -198,4 +198,20 @@ mod tests {
         fs::remove_dir(dir)?;
         Ok(())
     }
+
+    #[tokio::test]
+    async fn github_limit_recovers_without_retrying_permission_denials() -> Result<()> {
+        let c = Client::builder().no_proxy().build()?;
+        let (url,server)=mock(vec!["403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n","200 OK\r\nContent-Length: 2\r\n\r\n{}"]);
+        assert_eq!(api_request(c.get(url), "fixture").await?, json!({}));
+        assert_eq!(server.join().unwrap().len(), 2);
+        let (url,server)=mock(vec!["403 Forbidden\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"message\":\"Access denied\"}"]);
+        let error = api_request(c.get(url), "fixture")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Access denied") && error.contains("403"));
+        assert_eq!(server.join().unwrap().len(), 1);
+        Ok(())
+    }
 }
