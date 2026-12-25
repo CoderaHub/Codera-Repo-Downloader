@@ -12,7 +12,6 @@ import {
   Sun,
   Moon,
   ChevronDown,
-  Archive,
 } from "lucide-react";
 export function TitleBar({
   gradient,
@@ -55,7 +54,7 @@ export function TitleBar({
     <div className="titlebar" dir="ltr">
       <div className="caption" data-tauri-drag-region>
         <span className="mark">
-          <Archive size={18} />
+          <img src="/archivist.png" width={28} height={28} alt="" draggable={false} />
         </span>
         GitHub Release Archivist
       </div>

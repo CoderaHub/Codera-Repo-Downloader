@@ -390,17 +390,11 @@ h3,
   justify-content: space-between;
 }
 .logo {
-  background: var(--logo-fill);
-  box-shadow:
-    0 4px 16px var(--glow),
-    inset 0 1px 1px #ffffff65;
-  border-radius: 12px;
-  width: 43px;
-  height: 43px;
-  justify-content: center;
+  flex: 0 0 48px;
 }
-.logo svg {
-  color: white;
+.mark img,
+.logo img {
+  pointer-events: none;
 }
 aside small {
   padding: 0 14px;
@@ -635,12 +629,10 @@ table {
   --shade: color-mix(in srgb, var(--start) 52%, #101524);
   --edge: color-mix(in srgb, var(--end) 52%, #101524);
   --button-fill: linear-gradient(105deg, var(--shade), var(--edge));
-  --logo-fill: var(--swatch);
   --marker: var(--start);
 }
 .app[data-gradient="original"] {
   --button-fill: linear-gradient(105deg, #4b5ccd, #7244cd);
-  --logo-fill: linear-gradient(145deg, #6595ff, #7e54e4 70%, #b775ff);
   --marker: #8979f0;
 }
 .app:not([data-gradient="original"]) {
@@ -651,9 +643,6 @@ table {
 }
 .app.dark:not([data-gradient="original"]) {
   --accent: color-mix(in srgb, var(--start) 58%, var(--ink));
-}
-.app:not([data-gradient="original"]) .logo {
-  background: linear-gradient(145deg, var(--shade), var(--edge));
 }
 .app:not([data-gradient="original"]) .tray {
   --illustration-top: color-mix(in srgb, var(--start) 70%, white);

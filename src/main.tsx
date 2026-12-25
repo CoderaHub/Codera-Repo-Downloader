@@ -858,7 +858,7 @@ function App() {
       <aside>
         <div className="brand" dir="ltr">
           <div className="logo">
-            <Archive size={27} />
+            <img src="/archivist.png" width={48} height={48} alt="" draggable={false} />
           </div>
           <div>
             Release
