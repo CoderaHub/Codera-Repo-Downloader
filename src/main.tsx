@@ -418,7 +418,7 @@ function App() {
     [expanded, expand] = useState(""),
     [label, title] = useState(""),
     [filter, search] = useState(""),
-    [progress, update] = useState<Record<string, Sample>>({}),
+    [visibleRows, showMore] = useState(25),
     [finalizing, pack] = useState<Record<string, boolean>>({}),
     [target, choose] = useState<{ job: Job; path: string } | null>(null);
   type Sample = {
@@ -471,12 +471,13 @@ function App() {
       document.removeEventListener("keydown", key);
     };
   }, [menu]);
+  const samples = useRef<Record<string, Sample>>({});
   const [now, clock] = useState(Date.now);
   useEffect(() => {
-    if (!busy) return;
-    const id = setInterval(() => clock(Date.now()), 500);
+    if (!busy || tab !== 1) return;
+    const id = setInterval(() => clock(Date.now()), 350);
     return () => clearInterval(id);
-  }, [busy]);
+  }, [busy, tab]);
   const removeLabel = l("Remove", "إزالة", "Удалить");
   function ask(job: Job, path: string) {
     choose({ job, path });
@@ -515,7 +516,7 @@ function App() {
     const list = j.r.files
       .filter((a) => a.selected)
       .map((a) => {
-        const p = progress[j.id + ":" + a.name];
+        const p = samples.current[j.id + ":" + a.name];
         return {
           name: a.name,
           size: p?.size || a.size,
@@ -647,6 +648,7 @@ function App() {
       invoke<Plan>("analyze", { repo: repo.trim(), dir: c.dir }),
     onSuccess: (p) => {
       try {
+        showMore(25);
         show(select(p, c, rows));
       } catch (e) {
         note(String(e));
@@ -663,12 +665,9 @@ function App() {
   }, [i.language]);
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
-    const un = listen<Sample>("progress", ({ payload: p }) =>
-      update((old) => ({
-        ...old,
-        [p.id + ":" + p.file]: { ...p, at: Date.now() },
-      })),
-    );
+    const un = listen<Sample>("progress", ({ payload: p }) => {
+      samples.current[p.id + ":" + p.file] = { ...p, at: Date.now() };
+    });
     const work = listen<{ id: string; folder: string }>("workspace", (e) =>
       setWorkspace((old) => ({ ...old, [e.payload.id]: e.payload.folder })),
     );
@@ -734,11 +733,8 @@ function App() {
           lock.current.delete(id);
           running((old) => old.filter((v) => v !== id));
           pack((old) => ({ ...old, [id]: false }));
-          update((old) =>
-            Object.fromEntries(
-              Object.entries(old).filter(([, v]) => v.id !== id),
-            ),
-          );
+          for (const [key, value] of Object.entries(samples.current))
+            if (value.id === id) delete samples.current[key];
           if (power.current && !store.getState().queue.length) {
             power.current = false;
             setShutdown(false);
@@ -1245,8 +1241,11 @@ function App() {
       {rules}
     </>
   );
-  const files =
-    plan?.releases.flatMap((r) => r.files.filter((a) => a.selected)) || [];
+  const files = React.useMemo(
+    () =>
+      plan?.releases.flatMap((r) => r.files.filter((a) => a.selected)) || [],
+    [plan],
+  );
   const size = files.reduce((n, a) => n + a.size, 0);
   function toggle(tag: string, index: number, on: boolean) {
     if (plan)
@@ -1317,9 +1316,13 @@ function App() {
         ),
     },
   ];
+  const displayed = React.useMemo(
+    () => plan?.releases.slice(0, visibleRows) || [],
+    [plan, visibleRows],
+  );
   const table = useReactTable({
     columns: cols,
-    data: plan?.releases || [],
+    data: displayed,
     getCoreRowModel: getCoreRowModel(),
   });
   async function batch(file: File) {
@@ -1900,6 +1903,19 @@ function App() {
                   </table>
                   <footer>
                     <button
+                  {visibleRows < plan.releases.length && (
+                    <button
+                      className="more"
+                      onClick={() => showMore((n) => n + 25)}
+                    >
+                      {l(
+                        "Show more releases",
+                        "عرض المزيد من الإصدارات",
+                        "Показать ещё",
+                      )}{" "}
+                      · {visibleRows}/{plan.releases.length}
+                    </button>
+                  )}
                       className="primary"
                       disabled={!files.length || !c.dir}
                       onClick={() => {
