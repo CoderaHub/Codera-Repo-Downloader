@@ -151,8 +151,8 @@ button:disabled {
   cursor: default;
 }
 button.primary {
-  background: linear-gradient(105deg, #536cec, #8152df);
-  box-shadow: 0 3px 14px #5537c82b;
+  background: var(--button-fill);
+  box-shadow: 0 3px 14px var(--glow);
   color: white;
   border-color: transparent;
 }
@@ -208,7 +208,7 @@ th {
 input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: #8266f4;
+  accent-color: var(--marker);
 }
 .check,
 summary {
@@ -285,7 +285,7 @@ footer {
 }
 progress {
   width: 100%;
-  accent-color: #20b996;
+  accent-color: var(--marker);
 }
 @media (max-width: 1000px) {
   aside {
@@ -390,9 +390,9 @@ h3,
   justify-content: space-between;
 }
 .logo {
-  background: linear-gradient(145deg, #6595ff, #7e54e4 70%, #b775ff);
+  background: var(--logo-fill);
   box-shadow:
-    0 4px 16px #623fca47,
+    0 4px 16px var(--glow),
     inset 0 1px 1px #ffffff65;
   border-radius: 12px;
   width: 43px;
@@ -414,11 +414,11 @@ aside small:nth-of-type(2) {
 }
 aside button.active {
   background: linear-gradient(110deg, var(--soft), var(--glow));
-  box-shadow: inset 3px 0 0 #8d78ff;
+  box-shadow: inset 3px 0 0 var(--marker);
   color: var(--accent);
 }
 [dir="rtl"] aside button.active {
-  box-shadow: inset -3px 0 0 #8d78ff;
+  box-shadow: inset -3px 0 0 var(--marker);
 }
 aside em {
   margin-inline-start: auto;
@@ -531,7 +531,7 @@ details[open] summary > svg:last-child {
 .tray {
   width: 180px;
   max-width: 34%;
-  filter: drop-shadow(0 10px 16px #573bd433);
+  filter: drop-shadow(0 10px 16px var(--glow));
 }
 input:focus-visible,
 select:focus-visible,
@@ -627,4 +627,147 @@ main {
 }
 table {
   overflow-wrap: anywhere;
+}
+
+/* Theme and gradient choices are independent. */
+.app {
+  --swatch: linear-gradient(115deg, var(--start), var(--end));
+  --shade: color-mix(in srgb, var(--start) 52%, #101524);
+  --edge: color-mix(in srgb, var(--end) 52%, #101524);
+  --button-fill: linear-gradient(105deg, var(--shade), var(--edge));
+  --logo-fill: var(--swatch);
+  --marker: var(--start);
+}
+.app[data-gradient="original"] {
+  --button-fill: linear-gradient(105deg, #4b5ccd, #7244cd);
+  --logo-fill: linear-gradient(145deg, #6595ff, #7e54e4 70%, #b775ff);
+  --marker: #8979f0;
+}
+.app:not([data-gradient="original"]) {
+  --marker: color-mix(in srgb, var(--start) 76%, var(--ink));
+  --accent: color-mix(in srgb, var(--start) 52%, var(--ink));
+  --soft: color-mix(in srgb, var(--start) 12%, var(--surface));
+  --glow: color-mix(in srgb, var(--end) 17%, transparent);
+}
+.app.dark:not([data-gradient="original"]) {
+  --accent: color-mix(in srgb, var(--start) 58%, var(--ink));
+}
+.app:not([data-gradient="original"]) .logo {
+  background: linear-gradient(145deg, var(--shade), var(--edge));
+}
+.app:not([data-gradient="original"]) .tray {
+  --illustration-top: color-mix(in srgb, var(--start) 70%, white);
+  --illustration-end: color-mix(in srgb, var(--end) 72%, white);
+}
+.gradient-control {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.titlebar .palette-trigger {
+  position: relative;
+  padding: 0;
+  width: 42px;
+  color: var(--accent);
+}
+.palette-trigger:after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 11px;
+  right: 11px;
+  border-radius: 4px;
+  height: 3px;
+  background: var(--swatch);
+}
+.palette-trigger[aria-expanded="true"] {
+  background: var(--soft);
+}
+.picker {
+  position: absolute;
+  top: 44px;
+  right: -42px;
+  width: 382px;
+  max-height: calc(100vh - 62px);
+  overflow: auto;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow:
+    0 14px 50px #0003,
+    0 2px 7px #0002;
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+.picker-head strong {
+  margin-inline-end: auto;
+}
+.titlebar .picker button {
+  border-radius: 9px;
+  height: auto;
+  min-height: 32px;
+  padding: 6px;
+  width: auto;
+}
+.titlebar .picker-head button {
+  width: 32px;
+}
+.preset-grid,
+.endpoints {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.titlebar .preset-grid button {
+  border: 1px solid transparent;
+  color: var(--ink);
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: start;
+  font-size: 13px;
+  font-weight: 500;
+}
+.preset-grid i {
+  display: block;
+  width: 29px;
+  height: 25px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px #ffffff38;
+  flex: none;
+}
+.titlebar .picker button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.preset-grid button svg:last-child:not(:first-child) {
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+.endpoints {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.endpoints label {
+  min-width: 0;
+  font-size: 13px;
+}
+.endpoints select {
+  font-size: 12px;
+}
+.endpoints button {
+  grid-column: 1/-1;
+}
+.endpoints span {
+  padding: 3px 12px;
+  border-radius: 6px;
+  background: #101622d9;
+  color: white;
 }

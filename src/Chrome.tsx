@@ -1,3 +1,4 @@
+import { GradientPicker, type GradientState } from "./GradientPicker";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -14,9 +15,11 @@ import {
   Archive,
 } from "lucide-react";
 export function TitleBar({
+  gradient,
   dark,
   toggle,
 }: {
+  gradient: GradientState;
   dark: boolean;
   toggle: () => void;
 }) {
@@ -78,6 +81,7 @@ export function TitleBar({
           ))}
         </div>
       </details>
+      <GradientPicker {...gradient} />
       <button
         className="theme"
         title={
@@ -120,16 +124,16 @@ export function Tray() {
     <svg className="tray" viewBox="0 0 240 138" fill="none" aria-hidden>
       <defs>
         <linearGradient id="violet">
-          <stop stopColor="#5b81ff" />
-          <stop offset="1" stopColor="#b585ff" />
+          <stop stopColor="var(--illustration-top,#5b81ff)" />
+          <stop offset="1" stopColor="var(--illustration-end,#b585ff)" />
         </linearGradient>
         <linearGradient id="glass" x2="0.4" y2="1">
-          <stop stopColor="#939fff" />
-          <stop offset="1" stopColor="#4b44bc" />
+          <stop stopColor="var(--illustration-top,#939fff)" />
+          <stop offset="1" stopColor="var(--edge,#4b44bc)" />
         </linearGradient>
         <linearGradient id="steel" x2="1" y2="1">
-          <stop stopColor="#8599fb" />
-          <stop offset="1" stopColor="#353575" />
+          <stop stopColor="var(--illustration-top,#8599fb)" />
+          <stop offset="1" stopColor="var(--shade,#353575)" />
         </linearGradient>
       </defs>
       <g stroke="url(#violet)" opacity=".36" strokeDasharray="3 5">
@@ -137,39 +141,43 @@ export function Tray() {
       </g>
       <path
         d="M58 70l61-24 62 24v28l-62 25-61-25z"
-        fill="#332e73"
-        stroke="#8d91ef"
+        fill="var(--shade,#332e73)"
+        stroke="var(--marker,#8d91ef)"
       />
       <path
         d="M58 70l61 25 62-25v28l-62 25-61-25z"
         fill="url(#steel)"
-        stroke="#a6acff"
+        stroke="var(--illustration-end,#a6acff)"
       />
-      <path d="M119 95v28l62-25V70z" fill="#2e2d6e" />
+      <path d="M119 95v28l62-25V70z" fill="var(--edge,#2e2d6e)" />
       <path
         d="M73 89l28 11"
-        stroke="#c1cffd"
+        stroke="var(--illustration-top,#c1cffd)"
         strokeWidth="3"
         strokeLinecap="round"
       />
-      <path d="M58 70l61 25 62-25-62-24z" fill="#161942" stroke="#959ff7" />
+      <path
+        d="M58 70l61 25 62-25-62-24z"
+        fill="var(--shade,#161942)"
+        stroke="var(--marker,#959ff7)"
+      />
       {[0, 1, 2].map((n) => (
         <g key={n} transform={"translate(0 " + -n * 12 + ")"}>
           <path
             d="M67 64l52-21 52 21v5l-52 21-52-21z"
             fill="url(#glass)"
-            stroke="#afb3ff"
+            stroke="var(--illustration-end,#afb3ff)"
           />
           <path
             d="M67 64l52-21 52 21-52 21z"
             fill="url(#violet)"
-            stroke="#c2caff"
+            stroke="var(--illustration-top,#c2caff)"
           />
         </g>
       ))}
       <path
         d="M119 9v33m-12-10 12 11 12-11"
-        stroke="#39399a"
+        stroke="var(--shade,#39399a)"
         strokeWidth="9"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -183,7 +191,7 @@ export function Tray() {
       />
       <path
         d="M32 61h10m-5-5v10m158-24h13m-6-6v12"
-        stroke="#9394fc"
+        stroke="var(--marker,#9394fc)"
         strokeWidth="2"
       />
     </svg>

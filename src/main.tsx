@@ -1,3 +1,4 @@
+import { useGradient } from "./GradientPicker";
 import { TitleBar, Tray } from "./Chrome";
 import { ru } from "./ru";
 import {
@@ -60,16 +61,14 @@ import Papa from "papaparse";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
 import "./style.css";
-i18n
-  .use(initReactI18next)
-  .init({
-    lng: localStorage.archivistLanguage || "en",
-    resources: {
-      ar: { translation: {} },
-      en: { translation: {} },
-      ru: { translation: ru },
-    },
-  });
+i18n.use(initReactI18next).init({
+  lng: localStorage.archivistLanguage || "en",
+  resources: {
+    ar: { translation: {} },
+    en: { translation: {} },
+    ru: { translation: ru },
+  },
+});
 type FileRow = {
   name: string;
   size: number;
@@ -327,6 +326,7 @@ function App() {
     t = (a: string, b: string) =>
       ar ? a : i.language === "ru" ? (ru[b] ?? b) : b;
   const { cfg: c, dark, profiles, queue, watched } = store();
+  const gradient = useGradient(dark);
   const patch = (v: Partial<Config>) => {
     if (v.parallel !== undefined)
       v.parallel = Math.min(6, Math.max(1, v.parallel));
@@ -845,8 +845,16 @@ function App() {
     </article>
   );
   return (
-    <div className={dark ? "app dark" : "app"}>
-      <TitleBar dark={dark} toggle={() => set({ dark: !dark })} />
+    <div
+      className={dark ? "app dark" : "app"}
+      style={gradient.style}
+      data-gradient={gradient.choice.id}
+    >
+      <TitleBar
+        gradient={gradient}
+        dark={dark}
+        toggle={() => set({ dark: !dark })}
+      />
       <aside>
         <div className="brand" dir="ltr">
           <div className="logo">
@@ -1317,15 +1325,13 @@ function App() {
                 <section dir="ltr">
                   <ResponsiveContainer width="100%" height={155}>
                     <BarChart
-                      data={library
-                        .slice(0, 15)
-                        .map((x) => ({
-                          tag: x.job.r.tag,
-                          MB: Math.round((x.result?.bytes || 0) / 1048576),
-                        }))}
+                      data={library.slice(0, 15).map((x) => ({
+                        tag: x.job.r.tag,
+                        MB: Math.round((x.result?.bytes || 0) / 1048576),
+                      }))}
                     >
                       <XAxis dataKey="tag" />
-                      <Bar dataKey="MB" fill="#20b996" radius={5} />
+                      <Bar dataKey="MB" fill="var(--marker)" radius={5} />
                       <Tooltip />
                     </BarChart>
                   </ResponsiveContainer>
