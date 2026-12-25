@@ -7,9 +7,20 @@ fn ordinary(p: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn delete_output(row: &Value) -> Result<()> {
+pub(super) fn delete_output(row: &Value) -> Result<()> {
     let root = PathBuf::from(s(row, "root"));
     let done = row["state"] == "done";
+    if done && row["result"]["flat"] == true {
+        ordinary(&root)?;
+        let paths = flat::check(row)?;
+        for p in &paths {
+            ordinary(p)?
+        }
+        for p in paths {
+            fs::remove_file(p)?
+        }
+        return Ok(());
+    }
     let p = if done {
         PathBuf::from(s(&row["result"], "path"))
     } else {

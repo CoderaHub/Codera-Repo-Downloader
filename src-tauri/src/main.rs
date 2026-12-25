@@ -325,6 +325,8 @@ struct Job {
     parallel: usize,
     #[serde(default)]
     lanes: usize,
+    #[serde(default)]
+    flat: bool,
     docs: bool,
     links: bool,
     ar: bool,
@@ -353,6 +355,7 @@ async fn ready(app: &tauri::AppHandle, id: &str) -> Result<()> {
         }
     }
 }
+mod flat;
 mod removal;
 mod transfer;
 use removal::remove_record;
@@ -395,6 +398,7 @@ fn audit_zip(path: &Path) -> Result<std::collections::BTreeMap<String, String>> 
 fn pack(
     folder: &Path,
     engine: &str,
+    flat: bool,
     expected: &std::collections::BTreeMap<String, String>,
 ) -> Result<PathBuf> {
     let map = inventory(folder)?;
@@ -409,7 +413,11 @@ fn pack(
         for key in map.keys() {
             let mut src = fs::File::open(folder.join(key))?;
             z.start_file(
-                format!("{name}/{key}"),
+                if flat {
+                    key.clone()
+                } else {
+                    format!("{name}/{key}")
+                },
                 zip::write::SimpleFileOptions::default()
                     .compression_method(zip::CompressionMethod::Deflated)
                     .compression_level(Some(9))
@@ -446,10 +454,22 @@ fn pack(
         } else {
             cmd.args(["a", "-tzip", "-mx=9", "-y"]);
         }
+        if flat {
+            cmd.current_dir(
+                stage
+                    .as_ref()
+                    .map(|(_, copy)| copy.as_path())
+                    .unwrap_or(folder),
+            );
+        }
         ensure!(
             cmd.arg(&temp)
                 .arg("--")
-                .arg(Path::new(".").join(folder.file_name().unwrap()))
+                .arg(if flat {
+                    PathBuf::from("*")
+                } else {
+                    Path::new(".").join(folder.file_name().unwrap())
+                })
                 .status()?
                 .success(),
             "Compression failed"
@@ -798,11 +818,18 @@ async fn download_release(
     }
     ready(app, &j.id).await?;
     app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
+    let flat = j.flat;
+    if flat && j.engine == "none" {
+        let hashes = flat::publish(folder, &map)?;
+        return Ok(
+            json!({"path":root,"flat":true,"hashes":hashes,"bytes":bytes,"count":selected.len(),"kind":kind}),
+        );
+    }
     let output = if j.engine == "none" {
         folder.to_path_buf()
     } else {
         let (dir, engine, hashes) = (folder.to_path_buf(), j.engine.clone(), map.clone());
-        tokio::task::spawn_blocking(move || pack(&dir, &engine, &hashes)).await??
+        tokio::task::spawn_blocking(move || pack(&dir, &engine, flat, &hashes)).await??
     };
     Ok(json!({"path":output,"hashes":map,"bytes":bytes,"count":selected.len(),"kind":kind}))
 }
@@ -874,10 +901,14 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
             s(&row, "error")
         };
         let data = &row["result"];
-        let link = Path::new(data["path"].as_str().unwrap_or(""))
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
+        let link = if data["flat"] == true {
+            ".".into()
+        } else {
+            Path::new(data["path"].as_str().unwrap_or(""))
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+        };
         writeln!(
             fs::OpenOptions::new()
                 .append(true)
@@ -926,6 +957,10 @@ async fn audit(app: tauri::AppHandle, id: String) -> Result<String, String> {
             .context("Missing record")?;
         let data = &row["result"];
         let path = PathBuf::from(s(data, "path"));
+        if data["flat"] == true {
+            flat::check(row)?;
+            return Ok("Verified".into());
+        }
         let map = if path.is_dir() {
             inventory(&path)?
         } else {
@@ -973,7 +1008,7 @@ async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
  fs::read_to_string(path.join("Manifest.json"))?
  }else if f.file_type()?.is_file()&&path.extension().is_some_and(|e|e=="zip"){
  let Ok(mut z)=zip::ZipArchive::new(fs::File::open(&path)?)else{continue};
- let Some(name)=z.file_names().find(|n|n.ends_with("/Manifest.json")).map(str::to_owned)else{continue};
+ let Some(name)=z.file_names().find(|n|*n=="Manifest.json"||n.ends_with("/Manifest.json")).map(str::to_owned)else{continue};
  let mut text=String::new();z.by_name(&name)?.take(8*1024*1024).read_to_string(&mut text)?;text
  }else{continue};
  let Ok(meta)=serde_json::from_str::<Value>(&data)else{continue};
@@ -1028,6 +1063,7 @@ async fn archive_cli(app: tauri::AppHandle, args: Vec<String>) -> Result<()> {
         speed: 0,
         parallel: 1,
         lanes: 4,
+        flat: false,
         docs: true,
         links: true,
         ar: true,
@@ -1115,14 +1151,22 @@ mod tests {
             {
                 continue;
             }
-            let dir = new_dir(&std::env::temp_dir(), "اختبار ١")?;
-            let folder = new_dir(&dir, "demo v1")?;
-            put(folder.join("a.txt"), "Hello")?;
-            let expected = inventory(&folder)?;
-            let output = pack(&folder, engine, &expected).context(engine)?;
-            assert_eq!(audit_zip(&output)?, expected);
-            fs::remove_file(output).context("remove output")?;
-            fs::remove_dir(dir).context("remove test dir")?;
+            for flat in [true, false] {
+                let dir = new_dir(&std::env::temp_dir(), "اختبار ١")?;
+                let folder = new_dir(&dir, "demo v1")?;
+                put(folder.join("a.txt"), "Hello")?;
+                let expected = inventory(&folder)?;
+                let output = pack(&folder, engine, flat, &expected).context(engine)?;
+                assert_eq!(audit_zip(&output)?, expected);
+                assert_eq!(
+                    zip::ZipArchive::new(fs::File::open(&output)?)?
+                        .file_names()
+                        .any(|n| n == "a.txt"),
+                    flat
+                );
+                fs::remove_file(output).context("remove output")?;
+                fs::remove_dir(dir).context("remove test dir")?;
+            }
         }
         Ok(())
     }
@@ -1154,7 +1198,7 @@ mod validation {
         asset.size = 3;
         asset.digest = "sha256:bad".into();
         assert!(verify(&path, &asset).is_err());
-        assert!(pack(&one, "zip", &Default::default()).is_err());
+        assert!(pack(&one, "zip", false, &Default::default()).is_err());
         assert!(path.exists());
         fs::remove_file(path)?;
         fs::remove_dir(one)?;
