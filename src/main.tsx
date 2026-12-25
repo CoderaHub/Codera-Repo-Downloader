@@ -1,3 +1,14 @@
+import { TitleBar, Tray } from "./Chrome";
+import { ru } from "./ru";
+import {
+  Github,
+  SlidersHorizontal,
+  FolderDown,
+  PackageOpen,
+  Shield,
+  HardDrive,
+  PanelLeft,
+} from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
@@ -52,8 +63,12 @@ import "./style.css";
 i18n
   .use(initReactI18next)
   .init({
-    lng: localStorage.lang || "ar",
-    resources: { ar: { translation: {} }, en: { translation: {} } },
+    lng: localStorage.archivistLanguage || "en",
+    resources: {
+      ar: { translation: {} },
+      en: { translation: {} },
+      ru: { translation: ru },
+    },
   });
 type FileRow = {
   name: string;
@@ -309,7 +324,8 @@ const qc = new QueryClient();
 function App() {
   const { i18n: i } = useTranslation(),
     ar = i.language === "ar",
-    t = (a: string, b: string) => (ar ? a : b);
+    t = (a: string, b: string) =>
+      ar ? a : i.language === "ru" ? (ru[b] ?? b) : b;
   const { cfg: c, dark, profiles, queue, watched } = store();
   const patch = (v: Partial<Config>) => {
     if (v.parallel !== undefined)
@@ -372,8 +388,8 @@ function App() {
   useEffect(() => {
     document.documentElement.dir = ar ? "rtl" : "ltr";
     document.documentElement.lang = i.language;
-    localStorage.lang = i.language;
-  }, [ar]);
+    localStorage.archivistLanguage = i.language;
+  }, [i.language]);
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
     const un = listen<typeof progress>("progress", (e) => update(e.payload));
@@ -456,7 +472,7 @@ function App() {
     t("القوالب", "Presets"),
     t("الإعدادات", "Settings"),
   ];
-  const icons = [Plus, Layers, Library, History, Archive, Settings];
+  const icons = [FolderDown, Layers, Library, History, Archive, Settings];
   const modes = [
     t("آخر مستقر · جميع الملفات", "Latest stable · all assets"),
     t("آخر مستقر · ملفات محددة", "Latest stable · selective"),
@@ -534,7 +550,8 @@ function App() {
           if (dir) patch({ dir });
         }}
       >
-        <FolderOpen size={18} />
+        <FolderOpen size={17} />
+        {t("استعراض", "Browse")}
       </button>
     </div>
   );
@@ -621,7 +638,7 @@ function App() {
                       "تحديث",
                       "غير مصنف",
                     ][m]
-                  : kind}
+                  : t(kind, kind)}
               </label>
             ))}
           </div>
@@ -791,14 +808,26 @@ function App() {
         <strong dir="ltr">
           {h.job.repo} · {h.job.r.tag}
         </strong>
-        <em>{h.state}</em>
+        <em>
+          {t(
+            (
+              { done: "مكتمل", failed: "فشل", active: "قيد التنفيذ" } as Record<
+                string,
+                string
+              >
+            )[h.state] || h.state,
+            h.state,
+          )}
+        </em>
         <span className="grow" />
         {h.result && bytes(h.result.bytes)}
         {h.result && (
           <button
             onClick={() =>
               invoke<string>("audit", { id: h.job.id })
-                .then(note)
+                .then((s) =>
+                  note(s === "Verified" ? t("تم التحقق", "Verified") : s),
+                )
                 .catch((e) => note(String(e)))
             }
           >
@@ -817,9 +846,12 @@ function App() {
   );
   return (
     <div className={dark ? "app dark" : "app"}>
+      <TitleBar dark={dark} toggle={() => set({ dark: !dark })} />
       <aside>
-        <div className="brand">
-          <Archive size={31} />
+        <div className="brand" dir="ltr">
+          <div className="logo">
+            <Archive size={27} />
+          </div>
           <div>
             Release
             <br />
@@ -829,26 +861,29 @@ function App() {
         {nav.map((n, k) => {
           const I = icons[k];
           return (
-            <button
-              className={tab === k ? "active" : ""}
-              key={n}
-              onClick={() => go(k)}
-            >
-              <I size={18} />
-              {n}
-              {k === 1 && queue.length > 0 && <em>{queue.length}</em>}
-            </button>
+            <React.Fragment key={k}>
+              {(k === 0 || k === 4) && (
+                <small>
+                  {k === 0
+                    ? t("مساحة العمل", "Workspace")
+                    : t("التفضيلات", "Preferences")}
+                </small>
+              )}
+              <button
+                className={tab === k ? "active" : ""}
+                key={n}
+                onClick={() => go(k)}
+              >
+                <I size={18} />
+                {n}
+                {k === 1 && <em>{queue.length}</em>}
+              </button>
+            </React.Fragment>
           );
         })}
         <div className="grow" />
-        <div className="line">
-          <button onClick={() => set({ dark: !dark })}>
-            {dark ? <Sun /> : <Moon />}
-          </button>
-          <button onClick={() => i.changeLanguage(ar ? "en" : "ar")}>
-            <Globe size={16} />
-            {ar ? "English" : "العربية"}
-          </button>
+        <div className="seal">
+          <ShieldCheck size={17} /> SHA-256
         </div>
       </aside>
       <main>
@@ -860,9 +895,10 @@ function App() {
           <header>
             <h1>{nav[tab]}</h1>
             <span className="grow" />
-            <em>
-              <ShieldCheck size={16} /> SHA-256
-            </em>
+            <span className="state">
+              <i />
+              {busy ? t("جارٍ التنزيل", "Downloading") : t("جاهز", "Ready")}
+            </span>
           </header>
           {(msg || hist.error) && (
             <button className="notice" onClick={() => note("")}>
@@ -871,15 +907,24 @@ function App() {
           )}
           {tab === 0 && (
             <>
-              <section>
+              <section className="source">
                 <div className="line">
                   <label className="grow">
+                    <Github size={17} />
                     {t(
                       "رابط المستودع أو صفحة الإصدارات",
                       "Repository or releases URL",
                     )}
                     <input
                       dir="ltr"
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          repo.trim() &&
+                          !analyze.isPending
+                        )
+                          analyze.mutate();
+                      }}
                       value={repo}
                       onChange={(e) => {
                         input(e.target.value);
@@ -919,6 +964,12 @@ function App() {
                   <Button asChild>
                     <label
                       className="button"
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ")
+                          e.currentTarget.querySelector("input")?.click();
+                      }}
                       title={t(
                         "استيراد وتنزيل قائمة",
                         "Import and download list",
@@ -945,6 +996,12 @@ function App() {
                   </Button>
                 </div>
                 {folder}
+              </section>
+              <section className="options">
+                <h3>
+                  <SlidersHorizontal size={17} />
+                  {t("خيارات التنزيل", "Download options")}
+                </h3>
                 {options}
               </section>
               {plan ? (
@@ -1044,8 +1101,21 @@ function App() {
                                         {a.name}
                                       </span>
                                       <small>
-                                        {classify(a)} ·{" "}
-                                        {a.size ? bytes(a.size) : "—"}
+                                        {t(
+                                          {
+                                            setup: "مثبّت",
+                                            portable: "محمول",
+                                            source: "مصدر",
+                                            archive: "أرشيف",
+                                            hash: "بصمة",
+                                            sig: "توقيع",
+                                            debug: "تصحيح",
+                                            update: "تحديث",
+                                            unknown: "غير مصنف",
+                                          }[classify(a)],
+                                          classify(a),
+                                        )}{" "}
+                                        · {a.size ? bytes(a.size) : "—"}
                                       </small>
                                     </label>
                                   ))}
@@ -1073,14 +1143,16 @@ function App() {
                 </section>
               ) : (
                 <article className="empty">
-                  <ArrowDownToLine size={32} />
-                  <strong>{t("معاينة الإصدارات", "Release preview")}</strong>
-                  <p>
-                    {t(
-                      "أدخل الرابط واضغط على تحليل لمراجعة الملفات قبل التنزيل.",
-                      "Enter a URL and analyze it to review files before download.",
-                    )}
-                  </p>
+                  <Tray />
+                  <div>
+                    <strong>{t("معاينة الإصدارات", "Release preview")}</strong>
+                    <p>
+                      {t(
+                        "أدخل الرابط واضغط على تحليل لمراجعة الملفات قبل التنزيل.",
+                        "Enter a URL and analyze it to review files before download.",
+                      )}
+                    </p>
+                  </div>
                 </article>
               )}
             </>
@@ -1230,6 +1302,12 @@ function App() {
                 value={filter}
                 onChange={(e) => search(e.target.value)}
               />
+              {!library.length && (
+                <article className="empty">
+                  <Tray />
+                  <strong>{t("لا توجد أرشيفات", "No archives yet")}</strong>
+                </article>
+              )}
               {library.map(report)}
             </>
           )}
