@@ -314,6 +314,8 @@ fn verify(path: &Path, a: &Asset) -> Result<String> {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Job {
+    #[serde(default)]
+    project_name: String,
     batch: String,
     id: String,
     dir: String,
@@ -888,7 +890,12 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     let root = if let Some(row) = all.iter().find(|v| v["job"]["batch"] == j.batch) {
         PathBuf::from(s(row, "root"))
     } else {
-        let root = new_dir(Path::new(&j.dir), repo.split('/').last().unwrap())?;
+        let label = if j.project_name.trim().is_empty() {
+            repo.rsplit('/').next().unwrap()
+        } else {
+            j.project_name.trim()
+        };
+        let root = new_dir(Path::new(&j.dir), label)?;
         if j.docs {
             put(root.join("SOURCE-CLONE.md"),&format!("# {repo}\n\n## HTTPS\n\n`git clone {url}.git`\n\n## SSH\n\n`git clone git@github.com:{repo}.git`\n\n## GitHub CLI\n\n`gh repo clone {repo}`\n"))?;
             put(root.join("README.md"),&format!("# {repo}\n\n| Tag | Published UTC | Type | Files | Bytes | Result |\n|:---:|:---:|:---:|:---:|:---:|:---:|\n"))?;
@@ -1093,6 +1100,7 @@ async fn archive_cli(app: tauri::AppHandle, args: Vec<String>) -> Result<()> {
         release.tag
     );
     let job = Job {
+        project_name: String::new(),
         id: id.clone(),
         batch: uuid::Uuid::new_v4().to_string(),
         dir,

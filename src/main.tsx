@@ -116,6 +116,9 @@ const defaults = {
   template: "{ProjectName} v{Version}",
   custom: "",
   engine: "zip",
+  previousEngine: "zip",
+  naming: "original",
+  aliases: {} as Record<string, string>,
   speed: 0,
   parallel: 3,
   lanes: 4,
@@ -175,11 +178,22 @@ const bytes = (n: number) => {
   return n.toFixed(k ? 1 : 0) + " " + ["B", "KB", "MB", "GB", "TB"][k];
 };
 const version = (x: string) => x.replace(/^v(?=\d)/i, "");
+function projectName(repo: string, c: Config) {
+  const raw = repo.split("/").pop() || "";
+  if (c.naming === "custom")
+    return c.aliases?.[repo.toLowerCase()]?.trim() || raw;
+  return c.naming === "title"
+    ? raw.replace(
+        /(^|[-_.\s])(\p{L})/gu,
+        (_, sep, ch) => sep + ch.toUpperCase(),
+      )
+    : raw;
+}
 function nameOf(p: Plan, r: Rel, c: Config) {
-  const project = p.repo.split("/")[1];
+  const project = projectName(p.repo, c);
   const values: Record<string, string> = {
     ProjectName: project,
-    Repository: project,
+    Repository: p.repo.split("/")[1],
     Owner: p.repo.split("/")[0],
     Version: version(r.tag),
     Tag: r.tag,
@@ -331,6 +345,7 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
       branch: p.branch,
       r,
       name: nameOf(p, r, c),
+      project_name: projectName(p.repo, c),
     }));
   set((s) => ({ queue: [...s.queue, ...jobs] }));
   return batch;
@@ -366,6 +381,9 @@ function App() {
       Object.keys(v).some(
         (key) =>
           ![
+            "aliases",
+            "naming",
+            "previousEngine",
             "flat",
             "engine",
             "speed",
@@ -966,28 +984,102 @@ function App() {
       <small dir="ltr">
         {
           "{ProjectName} {Repository} {Owner} {Version} {Tag} {PublishDate} {ReleaseType} {CustomName}"
+  const repositoryKey = (
+    plan?.repo ||
+    repo
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, "")
+      .split("/")
+      .slice(0, 2)
+      .join("/")
+      .replace(/\.git$/i, "")
+  ).toLowerCase();
         }
       </small>
     </details>
   );
+        {c.engine !== "none" &&
+          pick(
+            "engine",
+            t("محرك الأرشفة", "Archive engine"),
+            [
+              l(
+                "Built-in Zip · fast",
+                "ضغط مدمج · سريع",
+                "Встроенный Zip · быстро",
+              ),
+              "WinRAR",
+              "7-Zip",
+            ],
+            ["zip", "winrar", "7zip"],
+          )}
+      </div>
+      <div className="grid2 naming">
   const options = (
     <>
       <div className="grid2">
         {pick("profile", t("قالب التنزيل", "Download profile"), modes)}
         {pick(
-          "engine",
-          t("محرك الأرشفة", "Archive engine"),
+          "naming",
+          l("Project name", "اسم المشروع", "Имя проекта"),
           [
-            l(
-              "Built-in Zip · fast",
-              "ضغط مدمج · سريع",
-              "Встроенный Zip · быстро",
-            ),
-            "WinRAR",
-            "7-Zip",
-            t("مجلد فقط", "Folder only"),
+            l("Original", "الأصلي", "Исходное"),
+            "Title Case",
+            l("Custom", "مخصص", "Своё"),
           ],
-          ["zip", "winrar", "7zip", "none"],
+          ["original", "title", "custom"],
+        )}
+        {c.naming === "custom" && (
+          <label>
+            {l(
+              "Name for this repository",
+              "اسم هذا المستودع",
+              "Имя репозитория",
+            )}
+            <input
+              dir="ltr"
+              disabled={!repositoryKey.includes("/")}
+              placeholder="RustyRAR"
+              value={c.aliases[repositoryKey] || ""}
+              onChange={(e) =>
+                patch({
+                  aliases: {
+                    ...c.aliases,
+                    [repositoryKey]: e.target.value.replace(
+                      /[<>:"/\\|?*]/g,
+                      "_",
+                    ),
+                  },
+                })
+              }
+      {plan && plan.releases.length > 0 && (
+        <small className="preview" dir="ltr">
+          {projectName(plan.repo, c)} /{" "}
+          {nameOf(
+            plan,
+            plan.releases.find((r) => r.files.some((a) => a.selected)) ||
+              plan.releases[0],
+            c,
+          )}
+          {c.engine === "none" ? "" : ".zip"}
+        </small>
+      )}
+            />
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={c.engine !== "none"}
+            onChange={(e) =>
+              patch(
+                e.target.checked
+                  ? { engine: c.previousEngine || "zip" }
+                  : { previousEngine: c.engine, engine: "none" },
+              )
+            }
+          />
+          {l("Compress files", "ضغط الملفات", "Сжимать файлы")}
+        </label>
+          </label>
         )}
       </div>
       <div className="wrap">
