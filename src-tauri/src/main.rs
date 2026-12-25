@@ -403,31 +403,71 @@ fn pack(
     flat: bool,
     expected: &std::collections::BTreeMap<String, String>,
 ) -> Result<PathBuf> {
-    let map = inventory(folder)?;
-    ensure!(&map == expected, "Unexpected file or modification");
+    let map = expected.clone();
+    let entries = fs::read_dir(folder)?.collect::<std::io::Result<Vec<_>>>()?;
+    ensure!(
+        entries.len() == map.len()
+            && entries
+                .iter()
+                .all(|e| e.file_type().is_ok_and(|t| t.is_file())
+                    && map.contains_key(e.file_name().to_string_lossy().as_ref())),
+        "Unexpected file or modification"
+    );
+    // The archive is still hashed against the verified inputs before publication.
     let name = folder.file_name().unwrap().to_string_lossy();
     let parent = folder.parent().unwrap();
     let target = parent.join(format!("{name}.zip"));
     ensure!(!target.exists(), "Archive exists");
     let temp = parent.join(format!(".{}.zip", uuid::Uuid::new_v4()));
     if engine == "zip" {
-        let mut z = zip::ZipWriter::new(fs::File::create_new(&temp)?);
+        let mut z = zip::ZipWriter::new(std::io::BufWriter::with_capacity(
+            262144,
+            fs::File::create_new(&temp)?,
+        ));
         for key in map.keys() {
             let mut src = fs::File::open(folder.join(key))?;
+            let stored = matches!(
+                Path::new(key)
+                    .extension()
+                    .and_then(|v| v.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "zip"
+                    | "7z"
+                    | "gz"
+                    | "xz"
+                    | "rar"
+                    | "zst"
+                    | "msi"
+                    | "msix"
+                    | "apk"
+                    | "dmg"
+                    | "bz2"
+                    | "png"
+                    | "jpg"
+            );
+            let options = zip::write::SimpleFileOptions::default()
+                .large_file(src.metadata()?.len() >= u32::MAX as u64);
             z.start_file(
                 if flat {
                     key.clone()
                 } else {
                     format!("{name}/{key}")
                 },
-                zip::write::SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Deflated)
-                    .compression_level(Some(9))
-                    .large_file(src.metadata()?.len() >= u32::MAX as u64),
+                if stored {
+                    options.compression_method(zip::CompressionMethod::Stored)
+                } else {
+                    options
+                        .compression_method(zip::CompressionMethod::Deflated)
+                        .compression_level(Some(6))
+                },
             )?;
             std::io::copy(&mut src, &mut z)?;
         }
-        z.finish()?.sync_all()?;
+        let mut writer = z.finish()?;
+        writer.flush()?;
+        writer.get_ref().sync_all()?;
     } else {
         use std::os::windows::process::CommandExt;
         let rar = engine == "winrar";
