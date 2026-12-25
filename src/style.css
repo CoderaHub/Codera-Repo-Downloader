@@ -798,3 +798,22 @@ dialog .wrap{margin-top:20px}.app .danger{background:#ae293c;color:white}
 @media(max-width:960px){.channels{grid-template-columns:1fr}.titlebar .mark{display:none}}
 
 .rule-help { font-size:13px; color:var(--muted); margin-top:8px }
+.app{grid-template-rows:46px 46px minmax(0,1fr);transition:grid-template-columns .22s}
+.app.folded{grid-template-columns:0 minmax(0,1fr)}
+aside{grid-row:3;grid-column:1;min-width:0;transition:opacity .2s}
+.folded aside{opacity:0;visibility:hidden;padding:0}
+.tools,.tabs{display:flex;gap:6px;align-items:center;background:var(--bar);border-bottom:1px solid var(--line);padding:5px 10px}
+.tools{grid-row:2;grid-column:1;position:relative;z-index:12}
+.folded .tools{grid-column:1/-1;width:158px}
+.tabs{grid-column:2;grid-row:2;overflow:auto;white-space:nowrap}
+.folded .tabs{padding-inline-start:162px}
+.tools button,.tabs button{height:32px;font-size:13px;background:transparent;border-color:transparent}
+.tools button:hover,.tabs button:hover,.tabs button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.tabs button{flex:none}.tabs .add-project{position:sticky;inset-inline-end:0;background:var(--surface);color:var(--accent);border-color:var(--line)}
+.fold svg{transition:transform .25s}.folded .fold svg{transform:rotate(180deg)}
+.popup{position:absolute;top:42px;inset-inline-start:12px;background:var(--surface);padding:8px;border-radius:12px;border:1px solid var(--line);box-shadow:0 12px 32px #0003;width:200px}
+.popup button{width:100%;justify-content:flex-start}
+.app .titlebar .caption{font-size:clamp(15px,1.6vw,18px)}
+.titlebar .caption .version,.landing h1 span{pointer-events:auto;display:inline-flex;background:var(--soft);color:var(--accent);border:1px solid var(--line);border-radius:7px;padding:4px 9px;width:auto;height:auto;vertical-align:middle}
+.landing{min-height:calc(100vh - 162px)}
+.controls select{width:auto}.controls{margin-bottom:16px}.app main{grid-column:2;grid-row:3}

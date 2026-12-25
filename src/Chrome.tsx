@@ -75,8 +75,18 @@ export function TitleBar({
             draggable={false}
           />
         </span>
-        GitHub Release Archivist v0.0.1 B26.12.25.04
+        GitHub Release Archivist{" "}
+        <button className="version" onClick={about}>
+          v0.0.1
+        </button>
       </div>
+      <button
+        title={l("Information", "معلومات البرنامج", "О программе")}
+        onClick={about}
+      >
+        <Info size={18} />
+      </button>
+      <GradientPicker {...gradient} />{" "}
       <details ref={menu} className="languages">
         <summary title={l("Language", "اللغة", "Язык")}>
           <Languages size={17} />
@@ -99,13 +109,6 @@ export function TitleBar({
           ))}
         </div>
       </details>
-      <button
-        title={l("Information", "معلومات البرنامج", "О программе")}
-        onClick={about}
-      >
-        <Info size={18} />
-      </button>
-      <GradientPicker {...gradient} />
       <button
         className="theme"
         title={

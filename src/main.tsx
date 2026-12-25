@@ -3,6 +3,7 @@ import { TitleBar, Tray } from "./Chrome";
 import { ru } from "./ru";
 import {
   Github,
+  Menu,
   SlidersHorizontal,
   FolderDown,
   PackageOpen,
@@ -153,6 +154,8 @@ type Store = {
   cfg: Config;
   dark: boolean;
   profiles: Record<string, Config>;
+  limit?: number;
+  held?: string[];
   queue: Job[];
   watched: Record<string, Config>;
 };
@@ -330,7 +333,8 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
       name: nameOf(p, r, c),
     }));
   set((s) => ({ queue: [...s.queue, ...jobs] }));
-  return jobs.length;
+  return batch;
+
 }
 function Button({
   asChild = false,
@@ -345,7 +349,7 @@ function App() {
     ar = i.language === "ar",
     t = (a: string, b: string) =>
       ar ? a : i.language === "ru" ? (ru[b] ?? b) : b;
-  const { cfg, dark, profiles, queue, watched } = store();
+  const { cfg, dark, profiles, queue, watched, limit = 1, held = [] } = store();
   const c = React.useMemo(
     () => ({ ...defaults, ...cfg, betaOS: platforms(cfg, true).join(",") }),
     [cfg],
@@ -389,13 +393,16 @@ function App() {
     [repo, input] = useState(""),
     [plan, show] = useState<Plan>(),
     [msg, note] = useState(""),
-    [busy, running] = useState(""),
+    [active, running] = useState<string[]>([]),
+    [focus, selectBatch] = useState(""),
+    [fold, collapse] = useState(localStorage.fold === "1"),
+    [menu, openMenu] = useState(false),
     [paused, pause] = useState(false),
     [expanded, expand] = useState(""),
     [label, title] = useState(""),
     [filter, search] = useState(""),
     [progress, update] = useState<Record<string, Sample>>({}),
-    [packing, pack] = useState(false),
+    [finalizing, pack] = useState<Record<string, boolean>>({}),
     [target, choose] = useState<{ job: Job; path: string } | null>(null);
   type Sample = {
     id: string;
@@ -409,8 +416,44 @@ function App() {
   };
   const info = useRef<HTMLDialogElement>(null),
     removal = useRef<HTMLDialogElement>(null);
-  const [workspace, setWorkspace] = useState({ id: "", folder: "" });
-  const pendingDelete = useRef<boolean | null>(null);
+  const [paths, setWorkspace] = useState<Record<string, string>>({});
+  const pendingDelete = useRef(new Map<string, boolean>());
+  const busy = active.length > 0,
+    packing = busy && active.every((id) => finalizing[id]);
+  const batches = [...new Set(queue.map((j) => j.batch))];
+  const allowed = batches.filter((id) => !held.includes(id)).slice(0, limit);
+  const frozen = (j: Job) => paused || !allowed.includes(j.batch);
+  function hold(batch: string) {
+    set({
+      held: held.includes(batch)
+        ? held.filter((id) => id !== batch)
+        : [...held, batch],
+    });
+  }
+  function navigate(k: number) {
+    openMenu(false);
+    selectBatch("");
+    go(k);
+  }
+  function add() {
+    input("");
+    show(undefined);
+    note("");
+    navigate(0);
+  }
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => openMenu(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [menu]);
   const [now, clock] = useState(Date.now);
   useEffect(() => {
     if (!busy) return;
@@ -436,13 +479,12 @@ function App() {
     removal.current?.close();
     power.current = false;
     setShutdown(false);
-    if (id === busy) {
-      pendingDelete.current = files;
+    if (active.includes(id)) {
+      pendingDelete.current.set(id, files);
       try {
         await invoke("control", { id, action: "cancel" });
-        pause(false);
       } catch (e) {
-        pendingDelete.current = null;
+        pendingDelete.current.delete(id);
         note(String(e));
       }
     } else {
@@ -451,10 +493,12 @@ function App() {
     }
   }
   function meter(j: Job) {
+    const paused = frozen(j),
+      packing = finalizing[j.id];
     const list = j.r.files
       .filter((a) => a.selected)
       .map((a) => {
-        const p = progress[a.name];
+        const p = progress[j.id + ":" + a.name];
         return {
           name: a.name,
           size: p?.size || a.size,
@@ -544,7 +588,8 @@ function App() {
     queryKey: ["history"],
     queryFn: () => invoke<Row[]>("history"),
   });
-  const lock = useRef(false),
+  const lock = useRef(new Set<string>()),
+    suspended = useRef(new Set<string>()),
     power = useRef(false);
   const [shutdown, setShutdown] = useState(false);
   const [updates, setUpdates] = useState<Record<string, string>>({});
@@ -582,12 +627,17 @@ function App() {
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
     const un = listen<Sample>("progress", ({ payload: p }) =>
-      update((old) => ({ ...old, [p.file]: { ...p, at: Date.now() } })),
+      update((old) => ({
+        ...old,
+        [p.id + ":" + p.file]: { ...p, at: Date.now() },
+      })),
     );
     const work = listen<{ id: string; folder: string }>("workspace", (e) =>
-      setWorkspace(e.payload),
+      setWorkspace((old) => ({ ...old, [e.payload.id]: e.payload.folder })),
     );
-    const phase = listen("phase", () => pack(true));
+    const phase = listen<{ id: string }>("phase", (e) =>
+      pack((old) => ({ ...old, [e.payload.id]: true })),
+    );
     return () => {
       work.then((f) => f());
       phase.then((f) => f());
@@ -595,48 +645,71 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    if (!queue.length || lock.current || !hist.isSuccess || paused) return;
-    const job = queue[0];
-    lock.current = true;
-    update({});
-    pack(false);
-    running(job.id);
-    const done = rows.some((h) => h.job.id === job.id && h.state === "done");
-    (done ? Promise.resolve() : invoke("run_job", { job }))
-      .catch((e) => {
-        power.current = false;
-        setShutdown(false);
-        if (pendingDelete.current === null)
-          note(
-            String(e).includes("Cancelled")
-              ? l(
-                  "Stopped · resume from History",
-                  "توقف التنزيل، ويمكن استئنافه من السجل",
-                  "Остановлено · продолжите из истории",
-                )
-              : String(e),
+    if (!hist.isSuccess) return;
+    for (const job of queue) {
+      const id = job.id;
+      if (lock.current.has(id)) {
+        if (
+          !finalizing[id] &&
+          !pendingDelete.current.has(id) &&
+          frozen(job) !== suspended.current.has(id)
+        ) {
+          const stop = frozen(job);
+          if (stop) suspended.current.add(id);
+          else suspended.current.delete(id);
+          invoke("control", { id, action: stop ? "pause" : "resume" }).catch(
+            (e) => note(String(e)),
           );
-      })
-      .finally(async () => {
-        if (removal.current?.dataset.job === job.id) removal.current.close();
-        const refreshed = await hist.refetch();
-        if (pendingDelete.current !== null) {
-          const files = pendingDelete.current;
-          pendingDelete.current = null;
-          if (refreshed.data?.some((h) => h.job.id === job.id))
-            await erase(job.id, files);
         }
-        pack(false);
-        lock.current = false;
-        running("");
-        set((s) => ({ queue: s.queue.filter((q) => q.id !== job.id) }));
-        if (power.current && !store.getState().queue.length) {
+        continue;
+      }
+      if (frozen(job) || queue.find((q) => q.batch === job.batch) !== job)
+        continue;
+      lock.current.add(id);
+      running((old) => [...old, id]);
+      const done = rows.some((h) => h.job.id === job.id && h.state === "done");
+      (done ? Promise.resolve() : invoke("run_job", { job }))
+        .catch((e) => {
           power.current = false;
           setShutdown(false);
-          invoke("shutdown_after_queue").catch((e) => note(String(e)));
-        }
-      });
-  }, [queue, busy, hist.isSuccess, paused]);
+          if (!pendingDelete.current.has(job.id))
+            note(
+              String(e).includes("Cancelled")
+                ? l(
+                    "Stopped · resume from History",
+                    "توقف التنزيل، ويمكن استئنافه من السجل",
+                    "Остановлено · продолжите из истории",
+                  )
+                : String(e),
+            );
+        })
+        .finally(async () => {
+          if (removal.current?.dataset.job === job.id) removal.current.close();
+          const refreshed = await hist.refetch();
+          if (pendingDelete.current.has(job.id)) {
+            const files = pendingDelete.current.get(job.id)!;
+            pendingDelete.current.delete(job.id);
+            if (refreshed.data?.some((h) => h.job.id === job.id))
+              await erase(job.id, files);
+          }
+          suspended.current.delete(id);
+          set((s) => ({ queue: s.queue.filter((q) => q.id !== id) }));
+          lock.current.delete(id);
+          running((old) => old.filter((v) => v !== id));
+          pack((old) => ({ ...old, [id]: false }));
+          update((old) =>
+            Object.fromEntries(
+              Object.entries(old).filter(([, v]) => v.id !== id),
+            ),
+          );
+          if (power.current && !store.getState().queue.length) {
+            power.current = false;
+            setShutdown(false);
+            invoke("shutdown_after_queue").catch((e) => note(String(e)));
+          }
+        });
+    }
+  }, [queue, limit, held, hist.isSuccess, paused]);
   async function check() {
     for (const [repo, config] of Object.entries(watched))
       try {
@@ -1157,7 +1230,7 @@ function App() {
         const p = await invoke<Plan>("analyze", { repo: e.repo, dir: cfg.dir });
         enqueue(select(p, cfg, rows), cfg, ar);
       }
-      go(1);
+      navigate(1);
     } catch (e) {
       note(String(e));
     }
@@ -1167,7 +1240,7 @@ function App() {
     const job = fresh ? { ...j, id: uid(), batch: uid() } : j;
     if (!queue.some((x) => x.id === job.id)) {
       set((s) => ({ queue: [...s.queue, job] }));
-      go(1);
+      navigate(1);
     }
   }
   const library = rows.filter(
@@ -1244,14 +1317,14 @@ function App() {
   );
   return (
     <div
-      className={dark ? "app dark" : "app"}
+      className={(dark ? "app dark" : "app") + (fold ? " folded" : "")}
       style={gradient.style}
       data-gradient={gradient.choice.id}
     >
       <dialog ref={info} className="about">
         <img src="/archivist.png" width="112" alt="" />
         <h2>GitHub Release Archivist</h2>
-        <p dir="ltr">v0.0.1 B26.12.25.04</p>
+        <p dir="ltr">v0.0.1 Build 26122505</p>
         <p>
           {l(
             "Download GitHub releases, verify files and build local archives.",
@@ -1269,8 +1342,8 @@ function App() {
           {removeLabel} · {target?.job.name}
         </h2>
         <p dir="ltr">
-          {target && target.job.id === busy && workspace.id === busy
-            ? workspace.folder
+          {target && active.includes(target.job.id) && paths[target.job.id]
+            ? paths[target.job.id]
             : target?.path}
         </p>
         <p>
@@ -1288,9 +1361,11 @@ function App() {
             {l("Remove from list", "إزالة من القائمة فقط", "Убрать из списка")}
           </button>
           {target &&
-            ((target.job.id === busy && workspace.id === busy && !packing) ||
+            ((active.includes(target.job.id) &&
+              paths[target.job.id] &&
+              !finalizing[target.job.id]) ||
               rows.some(
-                (h) => h.job.id === target.job.id && h.job.id !== busy,
+                (h) => h.job.id === target.job.id && !active.includes(h.job.id),
               )) && (
               <button className="danger" onClick={() => discard(true)}>
                 {l(
@@ -1309,7 +1384,41 @@ function App() {
         dark={dark}
         toggle={() => set({ dark: !dark })}
       />
-      <aside>
+      <div className="tools" onClick={(e) => e.stopPropagation()}>
+        <button
+          className="fold"
+          title={l("Toggle sidebar", "طي أو توسيع الشريط", "Боковая панель")}
+          aria-expanded={!fold}
+          onClick={() => {
+            localStorage.fold = fold ? "0" : "1";
+            collapse(!fold);
+          }}
+        >
+          <PanelLeft size={18} />
+        </button>
+        <button aria-expanded={menu} onClick={() => openMenu(!menu)}>
+          <Menu size={17} />
+          {l("Menu", "القائمة", "Меню")}
+        </button>
+        {menu && (
+          <div className="popup">
+            {nav.map((name, k) => (
+              <button key={k} onClick={() => navigate(k)}>
+                {name}
+              </button>
+            ))}
+            <button
+              onClick={() => {
+                openMenu(false);
+                info.current?.showModal();
+              }}
+            >
+              {l("Information", "معلومات", "О программе")}
+            </button>
+          </div>
+        )}
+      </div>
+      <aside inert={fold}>
         <div className="brand" dir="ltr">
           <div className="logo">
             <img
@@ -1340,7 +1449,7 @@ function App() {
               <button
                 className={tab === k ? "active" : ""}
                 key={n}
-                onClick={() => go(k)}
+                onClick={() => navigate(k)}
               >
                 <I size={18} />
                 {n}
@@ -1354,7 +1463,35 @@ function App() {
           <ShieldCheck size={17} /> SHA-256
         </div>
       </aside>
-      <main>
+      <div className="tabs">
+        <button aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
+          {nav[1]} · {queue.length}
+        </button>
+        {Array.from(new Set([...batches, ...(focus ? [focus] : [])])).map(
+          (batch) => {
+            const jobs = queue.filter((j) => j.batch === batch),
+              j = jobs[0] || rows.find((h) => h.job.batch === batch)?.job;
+            return (
+              j && (
+                <button
+                  key={batch}
+                  aria-pressed={focus === batch && tab === 1}
+                  onClick={() => {
+                    selectBatch(batch);
+                    go(1);
+                  }}
+                >
+                  <bdi>{j.repo}</bdi> · {jobs.length}
+                </button>
+              )
+            );
+          },
+        )}
+        <button className="add-project" title={nav[0]} onClick={add}>
+          <Plus size={18} />
+        </button>
+      </div>
+      <main key={tab + focus}>
         <motion.div
           key={tab}
           initial={{ opacity: 0, y: 5 }}
@@ -1364,7 +1501,7 @@ function App() {
             <div className="landing">
               <img src="/archivist.png" alt="" draggable={false} />
               <h1 dir="ltr">
-                GitHub Release Archivist <span>v0.0.1 B26.12.25.04</span>
+                GitHub Release Archivist <span>v0.0.1</span>
               </h1>
               <p>
                 {l(
@@ -1651,7 +1788,7 @@ function App() {
                       className="primary"
                       disabled={!files.length || !c.dir}
                       onClick={() => {
-                        enqueue(plan, c, ar);
+                        selectBatch(enqueue(plan, c, ar));
                         go(1);
                       }}
                     >
@@ -1665,23 +1802,44 @@ function App() {
           )}
           {tab === 1 && (
             <>
-              <div className="line">
+              <div className="wrap controls">
+                <select
+                  value={limit}
+                  onChange={(e) => set({ limit: +e.target.value })}
+                >
+                  <option value={1}>
+                    {l("Sequential", "بالتتابع", "По очереди")}
+                  </option>
+                  {[2, 3, 4, 6, 99999].map((n) => (
+                    <option key={n} value={n}>
+                      {l("Parallel", "بالتوازي", "Параллельно")} ·{" "}
+                      {n === 99999 ? t("الكل", "All") : n}
+                    </option>
+                  ))}
+                </select>
+                <button onClick={() => pause(!paused)}>
+                  {paused ? <Play /> : <Pause />}
+                  {paused
+                    ? l("Resume all", "استئناف الكل", "Продолжить все")
+                    : l("Pause all", "إيقاف الكل مؤقتًا", "Приостановить все")}
+                </button>
                 <button
-                  disabled={packing}
                   onClick={() => {
-                    if (packing) return;
-                    if (busy)
-                      invoke("control", {
-                        id: busy,
-                        action: paused ? "resume" : "pause",
-                      });
-                    pause(!paused);
+                    pause(false);
+                    set({ held: [], limit: 99999 });
                   }}
                 >
-                  {paused ? <Play /> : <Pause />}
-                  {paused ? t("استئناف", "Resume") : t("إيقاف مؤقت", "Pause")}
+                  {l("Start all", "بدء الكل", "Запустить все")}
                 </button>
               </div>
+              {focus && (
+                <h2>
+                  <bdi>
+                    {queue.find((j) => j.batch === focus)?.repo ||
+                      rows.find((h) => h.job.batch === focus)?.job.repo}
+                  </bdi>
+                </h2>
+              )}
               {queue.length > 0 && (
                 <label className="check">
                   <input
@@ -1706,56 +1864,92 @@ function App() {
                 </label>
               )}
               {!queue.length && <p>{t("الطابور فارغ", "Queue empty")}</p>}
-              {queue.map((j, k) => (
-                <article key={j.id}>
-                  <div className="line">
-                    <strong>{j.name}</strong>
-                    <span className="grow" />
-                    {k > (busy ? 1 : 0) && (
+              {queue
+                .filter((j) => !focus || focus === j.batch)
+                .map((j) => (
+                  <article key={j.id}>
+                    <div className="line">
+                      <strong>{j.name}</strong>
+                      <em>
+                        {finalizing[j.id]
+                          ? l("Finalizing", "إنهاء", "Завершение")
+                          : held.includes(j.batch) || paused
+                            ? l("Paused", "متوقف", "Пауза")
+                            : active.includes(j.id) && !frozen(j)
+                              ? t("جارٍ التنزيل", "Downloading")
+                              : l("Waiting", "انتظار", "Ожидание")}
+                      </em>
+                      <span className="grow" />
+                      {queue.find((q) => q.batch === j.batch) === j && (
+                        <>
+                          <button
+                            disabled={finalizing[j.id]}
+                            onClick={() => hold(j.batch)}
+                          >
+                            {held.includes(j.batch) ? <Play /> : <Pause />}
+                            {held.includes(j.batch)
+                              ? t("استئناف", "Resume")
+                              : t("إيقاف مؤقت", "Pause")}
+                          </button>
+                          <button
+                            title={l(
+                              "Prioritize project",
+                              "تقديم المشروع",
+                              "В начало",
+                            )}
+                            onClick={() =>
+                              set({
+                                queue: [
+                                  ...queue.filter((q) => q.batch === j.batch),
+                                  ...queue.filter((q) => q.batch !== j.batch),
+                                ],
+                                held: held.filter((b) => b !== j.batch),
+                              })
+                            }
+                          >
+                            <ArrowUp />
+                          </button>
+                        </>
+                      )}
+                      {active.includes(j.id) && (
+                        <button
+                          disabled={finalizing[j.id]}
+                          onClick={() => {
+                            power.current = false;
+                            setShutdown(false);
+                            invoke("control", {
+                              id: j.id,
+                              action: "cancel",
+                            }).catch((e) => note(String(e)));
+                          }}
+                        >
+                          {l("Stop", "إيقاف", "Остановить")}
+                        </button>
+                      )}
                       <button
-                        onClick={() => {
-                          const q = [...queue];
-                          q.splice(k, 1);
-                          q.splice(busy ? 1 : 0, 0, j);
-                          set({ queue: q });
-                        }}
+                        disabled={!!finalizing[j.id]}
+                        title={removeLabel}
+                        onClick={() =>
+                          ask(
+                            j,
+                            rows.find((h) => h.job.id === j.id)?.folder ||
+                              j.dir,
+                          )
+                        }
                       >
-                        <ArrowUp />
+                        <Trash2 size={17} />
                       </button>
-                    )}
-                    {busy === j.id && (
-                      <button
-                        disabled={packing}
-                        onClick={() => {
-                          power.current = false;
-                          setShutdown(false);
-                          invoke("control", { id: j.id, action: "cancel" })
-                            .then(() => pause(false))
-                            .catch((e) => note(String(e)));
-                        }}
-                      >
-                        {l("Stop", "إيقاف", "Остановить")}
-                      </button>
-                    )}
-                    <button
-                      disabled={busy === j.id && packing}
-                      title={removeLabel}
-                      onClick={() =>
-                        ask(
-                          j,
-                          rows.find((h) => h.job.id === j.id)?.folder || j.dir,
-                        )
-                      }
-                    >
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                  {j.id === busy && meter(j)}
-                </article>
-              ))}
+                    </div>
+                    {active.includes(j.id) && meter(j)}
+                  </article>
+                ))}
               {rows
-                .filter((h) => !queue.some((q) => q.id === h.job.id))
-                .slice(0, 3)
+                .filter(
+                  (h) =>
+                    (!focus || focus === h.job.batch) &&
+                    !queue.some((q) => q.id === h.job.id),
+                )
+                .slice(0, focus ? undefined : 3)
                 .map(report)}
             </>
           )}
