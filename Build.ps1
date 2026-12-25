@@ -1,4 +1,4 @@
-param([ValidateSet("Dev","Portable","Check")][string]$Mode="Portable")
+param([ValidateSet("Dev","Portable","Check")][string]$Mode="Check")
 $ErrorActionPreference="Stop"
 $root=$PSScriptRoot
 $cache=$env:DEV_CACHE
@@ -42,7 +42,7 @@ try{
  }else{
  cargo build --offline --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
  if($LASTEXITCODE){throw 'Native build failed'}
- $title=(Get-Content -Raw src-tauri/tauri.conf.json|ConvertFrom-Json).productName
+ $title=(Get-Content -Raw src-tauri/tauri.conf.json|ConvertFrom-Json).productName + " Build 26122505"
  if($title -ne [IO.Path]::GetFileName($title)){throw 'Invalid name'}
  Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\debug\github-release-archivist.exe" -Destination "$root\$title.exe"
  }
