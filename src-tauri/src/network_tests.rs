@@ -1,0 +1,201 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    fn mock(replies: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/asset", listener.local_addr().unwrap());
+        (
+            url,
+            std::thread::spawn(move || {
+                replies
+                    .into_iter()
+                    .map(|reply| {
+                        let (mut sock, _) = listener.accept().unwrap();
+                        let mut b = [0; 4096];
+                        let n = sock.read(&mut b).unwrap();
+                        write!(sock, "HTTP/1.1 {reply}").unwrap();
+                        String::from_utf8_lossy(&b[..n]).to_lowercase()
+                    })
+                    .collect()
+            }),
+        )
+    }
+    const FULL: &str = "200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabcdef";
+    async fn run(replies: Vec<&'static str>, ok: bool) -> Vec<String> {
+        let (url, server) = mock(replies);
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&dir).unwrap();
+        let a = Asset {
+            name: "a".into(),
+            url,
+            size: 6,
+            digest: format!("sha256:{:x}", Sha256::digest(b"abcdef")),
+            source: false,
+            selected: true,
+        };
+        let p = dir.join("a");
+        let c = Client::builder().no_proxy().build().unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            transfer(&c, &a, &p, 1, 0, |_, _, _, _, _| {}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.is_ok(), ok, "{result:?}");
+        assert_eq!(p.exists(), ok);
+        if ok {
+            assert_eq!(fs::read(&p).unwrap(), b"abcdef")
+        }
+        fs::remove_dir_all(dir).unwrap();
+        server.join().unwrap()
+    }
+    const DROP: &str = "200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabc";
+    #[tokio::test]
+    async fn resumes_after_drop() {
+        let req = run(
+            vec![
+                DROP,
+                "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef",
+            ],
+            true,
+        )
+        .await;
+        assert!(req[1].contains("range: bytes=3-"))
+    }
+    #[tokio::test]
+    async fn ignores_range_safely() {
+        run(vec![DROP, FULL], true).await;
+    }
+    #[tokio::test]
+    async fn invalid_range() {
+        run(
+            vec![
+                DROP,
+                "206 Partial Content\r\nContent-Range: bytes 2-4/6\r\nContent-Length: 3\r\n\r\ndef",
+            ],
+            false,
+        )
+        .await;
+    }
+    #[tokio::test]
+    async fn retry_after() {
+        run(
+            vec![
+                "429 Slow\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n",
+                FULL,
+            ],
+            true,
+        )
+        .await;
+    }
+    #[tokio::test]
+    async fn missing() {
+        run(vec!["404 Missing\r\nContent-Length: 0\r\n\r\n"], false).await;
+    }
+    #[tokio::test]
+    async fn integrity() {
+        run(
+            vec!["200 OK\r\nContent-Length: 6\r\n\r\nzzzzzz", FULL],
+            true,
+        )
+        .await;
+    }
+    #[tokio::test]
+    async fn range_expired() {
+        run(
+            vec![DROP, "416 Range\r\nContent-Length: 0\r\n\r\n", FULL],
+            true,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn segmented_roundtrip() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/test", listener.local_addr()?);
+        let server = std::thread::spawn(move || {
+            let mut workers = vec![];
+            for _ in 0..4 {
+                let (mut socket, _) = listener.accept().unwrap();
+                workers.push(std::thread::spawn(move||{
+ let mut buf=[0;4096];let n=socket.read(&mut buf).unwrap();
+ let request=String::from_utf8_lossy(&buf[..n]).to_lowercase();
+ let range=request.split("range: bytes=").nth(1).unwrap().lines().next().unwrap();
+ let start:u64=range.split('-').next().unwrap().parse().unwrap();
+ if start==0{std::thread::sleep(Duration::from_millis(100))}
+ write!(socket,"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {range}/{}\r\nContent-Length: {BLOCK}\r\nConnection: close\r\n\r\n",4*BLOCK).unwrap();
+ socket.write_all(&vec![(start/BLOCK) as u8;BLOCK as usize]).unwrap();
+ }));
+            }
+            for w in workers {
+                w.join().unwrap()
+            }
+        });
+        let mut h = Sha256::new();
+        for i in 0..4u8 {
+            h.update(vec![i; BLOCK as usize])
+        }
+        let a = Asset {
+            name: "asset".into(),
+            url,
+            size: BLOCK * 4,
+            digest: format!("sha256:{:x}", h.finalize()),
+            source: false,
+            selected: true,
+        };
+        let dir = new_dir(&std::env::temp_dir(), "segment-test")?;
+        let path = dir.join("asset");
+        tokio::time::timeout(
+            Duration::from_secs(15),
+            transfer(
+                &Client::builder().no_proxy().build()?,
+                &a,
+                &path,
+                4,
+                0,
+                |_, _, _, _, _| {},
+            ),
+        )
+        .await??;
+        server.join().unwrap();
+        fs::remove_file(path)?;
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
+    #[tokio::test]
+    async fn idle_timeout_and_reconnect() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/test", listener.local_addr()?);
+        let server = std::thread::spawn(move || {
+            let (_idle, _) = listener.accept().unwrap();
+            let (mut second, _) = listener.accept().unwrap();
+            let mut buf = [0; 4096];
+            let _ = second.read(&mut buf).unwrap();
+            write!(second, "HTTP/1.1 {FULL}").unwrap();
+        });
+        let a = Asset {
+            name: "asset".into(),
+            url,
+            size: 6,
+            digest: String::new(),
+            source: false,
+            selected: true,
+        };
+        let dir = new_dir(&std::env::temp_dir(), "stall-test")?;
+        let path = dir.join("asset");
+        let c = Client::builder()
+            .no_proxy()
+            .read_timeout(Duration::from_millis(350))
+            .build()?;
+        tokio::time::timeout(
+            Duration::from_secs(8),
+            transfer(&c, &a, &path, 1, 0, |_, _, _, _, _| {}),
+        )
+        .await??;
+        server.join().unwrap();
+        fs::remove_file(path)?;
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
+}

@@ -1,0 +1,306 @@
+use super::*;
+use std::time::Instant;
+use tokio::time::sleep;
+const BLOCK: u64 = 2 * 1024 * 1024;
+
+fn header(r: &reqwest::Response, k: &str) -> String {
+    r.headers()
+        .get(k)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_owned()
+}
+fn response(r: &reqwest::Response) -> Result<()> {
+    let code = r.status().as_u16();
+    if matches!(code, 200 | 206) {
+        return Ok(());
+    }
+    let wait = header(r, "retry-after").parse::<u64>().ok().or_else(|| {
+        if header(r, "x-ratelimit-remaining") != "0" {
+            return None;
+        }
+        Some(
+            header(r, "x-ratelimit-reset")
+                .parse::<u64>()
+                .ok()?
+                .saturating_sub(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()?
+                        .as_secs(),
+                ),
+        )
+    });
+    if let Some(wait) = wait {
+        bail!("wait {}", wait.max(1))
+    }
+    if matches!(code, 408 | 425 | 429 | 500..=599) {
+        bail!("retry HTTP {code}")
+    }
+    bail!("HTTP {code}")
+}
+fn valid_range(line: &str, start: u64, end: u64, total: u64) -> bool {
+    line == format!("bytes {start}-{end}/{total}") && start <= end && end < total
+}
+async fn slice(c: Client, url: String, start: u64, end: u64, total: u64) -> Result<Vec<u8>> {
+    let mut r = c
+        .get(url)
+        .header("Range", format!("bytes={start}-{end}"))
+        .send()
+        .await?;
+    response(&r)?;
+    ensure!(
+        r.status() == 206 && valid_range(&header(&r, "content-range"), start, end, total),
+        "fallback"
+    );
+    let len = (end - start + 1) as usize;
+    let mut buf = Vec::with_capacity(len);
+    while let Some(b) = r.chunk().await? {
+        ensure!(buf.len() + b.len() <= len, "fallback");
+        buf.extend_from_slice(&b)
+    }
+    ensure!(buf.len() == len, "fallback");
+    Ok(buf)
+}
+// Commit ranges in order. Only contiguous verified-length bytes survive an interruption.
+async fn segmented(
+    c: &Client,
+    a: &Asset,
+    out: &mut fs::File,
+    mut pos: u64,
+    lanes: usize,
+    tick: &mut impl FnMut(u64),
+) -> Result<()> {
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut pending = std::collections::BTreeMap::new();
+    let mut next = pos;
+    while pos < a.size {
+        while next < a.size && tasks.len() + pending.len() < lanes {
+            let start = next;
+            next = next.saturating_add(BLOCK).min(a.size);
+            let req = slice(c.clone(), a.url.clone(), start, next - 1, a.size);
+            tasks.spawn(async move { (start, req.await) });
+        }
+        let (index, data) = tasks.join_next().await.context("Missing segment")??;
+        pending.insert(index, data?);
+        while let Some(data) = pending.remove(&pos) {
+            out.write_all(&data)?;
+            pos += data.len() as u64;
+            tick(pos)
+        }
+    }
+    Ok(())
+}
+async fn transfer(
+    c: &Client,
+    a: &Asset,
+    path: &Path,
+    lanes: usize,
+    limit: u64,
+    mut emit: impl FnMut(&str, u64, u64, u64, u64),
+) -> Result<String> {
+    ensure!(!path.is_symlink(), "Unsafe target");
+    if path.exists() {
+        let d = verify(path, a)?;
+        let n = path.metadata()?.len();
+        emit("done", n, n, 0, 0);
+        return Ok(d);
+    }
+    let part = path.with_file_name(format!(".{}.partial", a.name));
+    let tag = path.with_file_name(format!(
+        ".{}.validator.partial",
+        format!("{:x}", Sha256::digest(a.name.as_bytes()))
+    ));
+    let mut failures = 0u32;
+    let mut corrupt = 0;
+    let mut split = lanes > 1 && limit == 0 && a.size >= 8 * 1024 * 1024 && !a.digest.is_empty();
+    loop {
+        ensure!(!part.is_symlink() && !tag.is_symlink(), "Unsafe partial");
+        let mut pos = part.metadata().map(|m| m.len()).unwrap_or_default();
+        let before = pos;
+        let mut total = a.size;
+        emit("connecting", pos, total, 0, 0);
+        let result: Result<String> = async {
+            if a.source || pos != a.size || pos == 0 {
+                let validator = fs::read_to_string(&tag).unwrap_or_default();
+                if pos > a.size && !a.source || (a.digest.is_empty() && validator.is_empty()) {
+                    pos = 0
+                }
+                let mut stream = None;
+                if !split {
+                    let mut req = c.get(&a.url);
+                    if pos > 0 {
+                        req = req.header("Range", format!("bytes={pos}-"));
+                        if !validator.is_empty() {
+                            req = req.header("If-Range", &validator)
+                        }
+                    }
+                    let r = req.send().await?;
+                    if r.status() == 416 && pos > 0 {
+                        fs::remove_file(&part)?;
+                        bail!("retry range")
+                    }
+                    response(&r)?;
+                    if r.status() == 206 {
+                        let line = header(&r, "content-range");
+                        total = line
+                            .split('/')
+                            .last()
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0);
+                        ensure!(
+                            total > 0
+                                && (a.source || total == a.size)
+                                && valid_range(&line, pos, total - 1, total),
+                            "Invalid Content-Range"
+                        );
+                        if !validator.is_empty() && header(&r, "etag") != validator {
+                            fs::remove_file(&part)?;
+                            bail!("retry changed")
+                        }
+                    } else {
+                        pos = 0;
+                        let etag = header(&r, "etag");
+                        if tag.exists() {
+                            fs::remove_file(&tag)?
+                        }
+                        if part.exists() {
+                            fs::remove_file(&part)?
+                        }
+                        if etag.starts_with('"') {
+                            fs::write(&tag, etag)?
+                        }
+                        if let Some(len) = r.content_length() {
+                            ensure!(a.source || len == a.size, "Asset size changed");
+                            total = len
+                        }
+                    }
+                    stream = Some(r)
+                }
+                let mut out = fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .append(pos > 0)
+                    .truncate(pos == 0)
+                    .open(&part)?;
+                let start = Instant::now();
+                let initial = pos;
+                let mut last = start;
+                let mut sampled = pos;
+                let mut tick = |n: u64| {
+                    if last.elapsed() >= Duration::from_millis(350) {
+                        emit(
+                            "downloading",
+                            n,
+                            total,
+                            ((n - sampled) as f64 / last.elapsed().as_secs_f64()) as u64,
+                            0,
+                        );
+                        last = Instant::now();
+                        sampled = n;
+                    }
+                };
+                if let Some(mut r) = stream {
+                    while let Some(chunk) = r.chunk().await? {
+                        pos += chunk.len() as u64;
+                        ensure!(total == 0 || pos <= total, "Excess data");
+                        out.write_all(&chunk)?;
+                        if limit > 0 {
+                            sleep(
+                                Duration::from_secs_f64((pos - initial) as f64 / limit as f64)
+                                    .saturating_sub(start.elapsed()),
+                            )
+                            .await
+                        }
+                        tick(pos)
+                    }
+                    ensure!(total == 0 || pos == total, "retry incomplete");
+                } else {
+                    segmented(c, a, &mut out, pos, lanes, &mut tick).await?
+                }
+                out.sync_all()?;
+            }
+            let n = part.metadata()?.len();
+            emit("checking", n, n, 0, 0);
+            let d = match verify(&part, a) {
+                Ok(d) => d,
+                Err(e) => {
+                    corrupt += 1;
+                    fs::remove_file(&part)?;
+                    if corrupt >= 3 {
+                        return Err(e);
+                    }
+                    split = false;
+                    bail!("retry integrity")
+                }
+            };
+            if tag.exists() {
+                fs::remove_file(&tag)?
+            }
+            ensure!(!path.exists(), "Target conflict");
+            fs::rename(&part, path)?;
+            emit("done", n, n, 0, 0);
+            Ok(d)
+        }
+        .await;
+        match result {
+            Ok(d) => return Ok(d),
+            Err(e) => {
+                let msg = e.to_string();
+                if msg == "fallback" {
+                    split = false;
+                    continue;
+                }
+                let wait = msg
+                    .strip_prefix("wait ")
+                    .and_then(|v| v.parse::<u64>().ok());
+                if !(msg.starts_with("retry ")
+                    || wait.is_some()
+                    || e.downcast_ref::<reqwest::Error>()
+                        .is_some_and(|e| !e.is_builder() && !e.is_redirect()))
+                {
+                    return Err(e);
+                }
+                let saved = part.metadata().map(|m| m.len()).unwrap_or_default();
+                failures = if saved > before {
+                    1
+                } else {
+                    (failures + 1).min(6)
+                };
+                if failures >= 2 {
+                    split = false
+                }
+                let delay = wait.unwrap_or(1 << (failures - 1));
+                emit("retry", saved, total, 0, delay);
+                sleep(Duration::from_secs(delay.min(86400))).await;
+            }
+        }
+    }
+}
+pub(super) async fn fetch(
+    app: &tauri::AppHandle,
+    c: &Client,
+    j: &Job,
+    a: &Asset,
+    path: &Path,
+    lanes: usize,
+    limit: u64,
+) -> Result<String> {
+    ensure!(official(&Url::parse(&a.url)?), "Untrusted host");
+    loop {
+        ready(app, &j.id).await?;
+        let task = transfer(c, a, path, lanes, limit, |state, done, size, rate, wait| {
+            let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,"size":size,"rate":rate,"wait":wait}));
+        });
+        tokio::pin!(task);
+        loop {
+            tokio::select! {
+            result=&mut task=>return result.with_context(||a.name.clone()),
+            _=sleep(Duration::from_millis(150))=>if matches!(status(app,&j.id).as_str(),"pause"|"cancel"){break}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+include!("network_tests.rs");
