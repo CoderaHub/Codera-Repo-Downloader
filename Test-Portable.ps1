@@ -31,6 +31,14 @@ try {
     Start-Sleep -Seconds 2
     $path = (Resolve-Path -LiteralPath $profile).Path
     if ($path -eq $profile -and $path.StartsWith((Join-Path ([IO.Path]::GetTempPath()) 'wv-test-')) -and !(Get-Item -LiteralPath $path).LinkType) {
-        Remove-Item -LiteralPath $path -Recurse -Force
+        # WebView2 can release database locks after the application exits.
+        for ($attempt = 0; $attempt -lt 30 -and (Test-Path -LiteralPath $path); $attempt++) {
+            try {
+                Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+            } catch {
+                if ($attempt -eq 29) { throw }
+                Start-Sleep -Milliseconds 500
+            }
+        }
     }
 }
