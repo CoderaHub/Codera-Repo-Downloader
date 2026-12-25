@@ -9,12 +9,15 @@ $env:CARGO_HOME="$cache\rust\cargo"
 $env:CARGO_TARGET_DIR="$cache\rust\target-archivist"
 $env:npm_config_cache="$cache\node\npm-cache"
 $env:NODE_COMPILE_CACHE="$cache\node\node-compile-cache"
-$key=(Get-FileHash -LiteralPath "$root\package-lock.json").Hash.Substring(0,16)
+$sha=[Security.Cryptography.SHA256]::Create()
+try{$key=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes("$root\package-lock.json"))).Replace("-","").Substring(0,16)}finally{$sha.Dispose()}
 $deps="$cache\node\archivist-$key"
 $base=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 if($base.StartsWith("$root\",[StringComparison]::OrdinalIgnoreCase)){throw "TEMP must be outside the project"}
-$work=Join-Path $base ("Archivist-"+[guid]::NewGuid())
-$env:TEMP=$env:TMP=$work
+$session=Join-Path $base ("Archivist-"+[guid]::NewGuid())
+$work=Join-Path $session "app"
+$env:TEMP=$env:TMP=Join-Path $session "tmp"
+New-Item -ItemType Directory -Path $env:TEMP -Force|Out-Null
 New-Item -Type Directory -Path $work | Out-Null
 Push-Location -LiteralPath $work
 try{
@@ -31,6 +34,7 @@ try{
  }
  New-Item -ItemType Junction -Path "$work\node_modules" -Target "$deps\node_modules"|Out-Null
  if($Mode -eq 'Dev'){
+ if(!$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER -and (Test-Path -LiteralPath "$root\webview2\msedgewebview2.exe")){$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=(Resolve-Path -LiteralPath "$root\webview2").Path}
  npm.cmd run tauri dev
  if($LASTEXITCODE){throw 'Dev session failed'}
  }else{
@@ -50,9 +54,18 @@ try{
 }finally{
  Pop-Location
  $env:TEMP=$env:TMP=$base
- $link=Get-Item -LiteralPath "$work\node_modules" -ErrorAction SilentlyContinue
- if($link.LinkType -eq "Junction"){[IO.Directory]::Delete($link.FullName)}
- if((Resolve-Path -LiteralPath $work).Path -eq $work -and $work.StartsWith($base) -and !(Get-Item -LiteralPath $work).LinkType){
- Remove-Item -LiteralPath $work -Recurse -Force
+ # Vite and the Windows linker can briefly hold handles after Tauri exits.
+ for($attempt=0;$attempt -lt 30;$attempt++){
+  try{
+   if(!(Test-Path -LiteralPath $session)){break}
+   if((Resolve-Path -LiteralPath $session).Path -ne $session -or !$session.StartsWith($base) -or (Get-Item -LiteralPath $session).LinkType){throw "Unexpected session path"}
+   $link=Get-Item -LiteralPath "$work\node_modules" -ErrorAction SilentlyContinue
+   if($link.LinkType -eq "Junction"){[IO.Directory]::Delete($link.FullName)}
+   Remove-Item -LiteralPath $session -Recurse -Force -ErrorAction Stop
+   break
+  }catch{
+   if($attempt -eq 29){Write-Warning "Could not clean $session : $_";break}
+   Start-Sleep -Milliseconds 500
+  }
  }
 }
