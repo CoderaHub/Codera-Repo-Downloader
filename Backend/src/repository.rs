@@ -405,7 +405,7 @@ async fn git(root: &Path, args: &[&str]) -> Result<()> {
     let mut cmd = Command::new(bin);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000)
-        .args(["-c", "http.sslBackend=schannel"]);
+        .args(["-c", "http.sslBackend=schannel", "-c", "core.longpaths=true"]);
     cmd.kill_on_drop(true)
         .current_dir(root)
         .stdin(Stdio::null())
@@ -490,7 +490,8 @@ async fn mirror(root: &Path, repo: &str) -> Result<Value> {
         .await?;
     } else {
         ensure!(path.symlink_metadata().is_err(), "Unsafe Git destination");
-        let staging = format!("Repository-{}.git", uuid::Uuid::new_v4());
+        // Git for Windows also limits the path it passes to its remote helper.
+        let staging = format!("m{:016x}.git", uuid::Uuid::new_v4().as_u64_pair().0);
         git(root, &["clone", "--mirror", "--no-local", &url, &staging]).await?;
         fs::rename(root.join(staging), &path)?;
         put(

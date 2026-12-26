@@ -19,7 +19,9 @@ try{$key=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes("$man
 $deps="$cache\node\archivist-$key"
 $base=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 if($base.StartsWith("$root\",[StringComparison]::OrdinalIgnoreCase)){throw "TEMP must be outside the project"}
-$session=Join-Path $base ("Archivist-"+[guid]::NewGuid())
+# Leave room for Git for Windows to address deeply nested mirror objects.
+$session=Join-Path $base ("gra-"+[guid]::NewGuid().ToString("N").Substring(0,16))
+New-Item -Type Directory -Path $session | Out-Null
 $work=Join-Path $session "app"
 $env:TEMP=$env:TMP=Join-Path $session "tmp"
 New-Item -ItemType Directory -Path $env:TEMP -Force|Out-Null
