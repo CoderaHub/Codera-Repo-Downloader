@@ -8,7 +8,11 @@ if /i "%~1"=="test" (
   set "mode=Check"
   goto launch
 )
-echo Usage: Run-Dev.cmd [dev^|test]
+if /i "%~1"=="test-local" (
+  set "mode=CheckLocal"
+  goto launch
+)
+echo Usage: Run-Dev.cmd [dev^|test^|test-local]
 exit /b 2
 
 :launch

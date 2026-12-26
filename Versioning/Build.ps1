@@ -1,4 +1,4 @@
-param([ValidateSet("Dev","Portable","Check")][string]$Mode="Check")
+param([ValidateSet("Dev","Portable","Check","CheckLocal")][string]$Mode="Check")
 $ErrorActionPreference="Stop"
 $root=Split-Path -Parent $PSScriptRoot
 $release=& "$PSScriptRoot\Version.ps1"
@@ -54,8 +54,10 @@ try{
  }else{
  npm.cmd run build
  if($LASTEXITCODE){throw 'Frontend build failed'}
- if($Mode -eq 'Check'){
- cargo test --offline --locked --manifest-path src-tauri/Cargo.toml -- --include-ignored
+ if($Mode -in 'Check','CheckLocal'){
+ $testArgs = @('test','--offline','--locked','--manifest-path','src-tauri/Cargo.toml')
+ if($Mode -eq 'Check'){ $testArgs += @('--','--include-ignored') }
+ cargo @testArgs
  if($LASTEXITCODE){throw 'Tests failed'}
  }else{
  cargo build --offline --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
