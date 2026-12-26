@@ -23,9 +23,20 @@ regex="1"
 uuid={version="1",features=["v4"]}
 fs2="0.4"
 semver="1"
+sha1="0.10"
+windows-sys={version="0.61",features=["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Foundation"]}
+tar={version="0.4", default-features=false}
+flate2="1"
+lzma-rust2={version="0.16",default-features=false,features=["std","xz","encoder"]}
+sevenz-rust2={version="0.20",default-features=false,features=["compress"]}
 
 
 [profile.dev.package.sha2]
 opt-level=3
 [profile.dev.package.miniz_oxide]
 opt-level=3
+
+[profile.dev.package.lzma-rust2]
+opt-level=2
+[profile.dev.package.sevenz-rust2]
+opt-level=2
