@@ -85,44 +85,11 @@ fn official(u: &Url) -> bool {
         )
 }
 async fn api(c: &Client, key: &str) -> Result<Value> {
-    let mut req = c.get(format!("https://api.github.com/repos/{key}"));
-    if let Ok(token) = std::env::var("GITHUB_TOKEN") {
-        req = req.bearer_auth(token)
-    }
+    let req = accounts::get(c, &format!("https://api.github.com/repos/{key}"))?;
     api_request(req, key).await
 }
 async fn api_request(req: reqwest::RequestBuilder, key: &str) -> Result<Value> {
-    for attempt in 0..4 {
-        let res = match req.try_clone().context("Invalid API request")?.send().await {
-            Ok(res) => res,
-            Err(e) if attempt == 3 => return Err(e.into()),
-            Err(_) => {
-                tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
-                continue;
-            }
-        };
-        if res.status().is_success() {
-            return Ok(res.json().await?);
-        }
-        let status = res.status();
-        let delay = transfer::rate_delay(&res);
-        let body = res.json::<Value>().await.unwrap_or_default();
-        let reason = s(&body, "message");
-        let secondary = reason.to_lowercase().contains("secondary rate limit");
-        let limited = status.as_u16() == 429
-            || status.as_u16() == 403
-                && (delay.is_some() || secondary || reason.to_lowercase().contains("rate limit"));
-        if limited || status.is_server_error() {
-            let wait = delay.unwrap_or(if limited { 60 } else { 1 << attempt });
-            if attempt == 3 || wait > 60 {
-                bail!("GitHub {status} · {key} · {reason} · retry after {wait}s")
-            }
-            tokio::time::sleep(Duration::from_secs(wait)).await;
-        } else {
-            bail!("GitHub {status} · {key} · {reason}")
-        }
-    }
-    bail!("GitHub retries exhausted")
+    accounts::json_request(req, key).await
 }
 fn segment(tag: &str) -> String {
     let mut u = Url::parse("https://github.com/").unwrap();
@@ -173,7 +140,14 @@ async fn inspect(input: &str, dir: &str) -> Result<Project> {
                 .iter()
                 .map(|a| Asset {
                     name: s(a, "name"),
-                    url: s(a, "browser_download_url"),
+                    url: s(
+                        a,
+                        if info["private"] == true {
+                            "url"
+                        } else {
+                            "browser_download_url"
+                        },
+                    ),
                     size: a["size"].as_u64().unwrap_or(0),
                     digest: s(a, "digest"),
                     source: false,
@@ -316,6 +290,10 @@ fn verify(path: &Path, a: &Asset) -> Result<String> {
 struct Job {
     #[serde(default)]
     project_name: String,
+    #[serde(default)]
+    eco: bool,
+    #[serde(default)]
+    html: bool,
     batch: String,
     id: String,
     dir: String,
@@ -377,6 +355,9 @@ fn inventory(folder: &Path) -> Result<std::collections::BTreeMap<String, String>
     Ok(map)
 }
 fn audit_zip(path: &Path) -> Result<std::collections::BTreeMap<String, String>> {
+    if archives::special(path) {
+        return archives::audit(path);
+    }
     let mut z = zip::ZipArchive::new(fs::File::open(path)?)?;
     let mut map = std::collections::BTreeMap::new();
     for i in 0..z.len() {
@@ -402,6 +383,7 @@ fn audit_zip(path: &Path) -> Result<std::collections::BTreeMap<String, String>> 
 fn pack(
     folder: &Path,
     engine: &str,
+    eco: bool,
     flat: bool,
     expected: &std::collections::BTreeMap<String, String>,
 ) -> Result<PathBuf> {
@@ -418,37 +400,21 @@ fn pack(
     // The archive is still hashed against the verified inputs before publication.
     let name = folder.file_name().unwrap().to_string_lossy();
     let parent = folder.parent().unwrap();
-    let target = parent.join(format!("{name}.zip"));
+    let ext = archives::extension(engine);
+    let target = parent.join(format!("{name}.{ext}"));
     ensure!(!target.exists(), "Archive exists");
-    let temp = parent.join(format!(".{}.zip", uuid::Uuid::new_v4()));
-    if engine == "zip" {
+    let temp = parent.join(format!(".{}.{ext}", uuid::Uuid::new_v4()));
+    let _cleanup = archives::PartialArchive(temp.clone());
+    if archives::special(&temp) {
+        archives::create(&temp, folder, &map, flat, eco)?;
+    } else if engine == "zip" {
         let mut z = zip::ZipWriter::new(std::io::BufWriter::with_capacity(
             262144,
             fs::File::create_new(&temp)?,
         ));
         for key in map.keys() {
             let mut src = fs::File::open(folder.join(key))?;
-            let stored = matches!(
-                Path::new(key)
-                    .extension()
-                    .and_then(|v| v.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase()
-                    .as_str(),
-                "zip"
-                    | "7z"
-                    | "gz"
-                    | "xz"
-                    | "rar"
-                    | "zst"
-                    | "msi"
-                    | "msix"
-                    | "apk"
-                    | "dmg"
-                    | "bz2"
-                    | "png"
-                    | "jpg"
-            );
+            let stored = archives::stored(key);
             let options = zip::write::SimpleFileOptions::default()
                 .large_file(src.metadata()?.len() >= u32::MAX as u64);
             z.start_file(
@@ -462,7 +428,7 @@ fn pack(
                 } else {
                     options
                         .compression_method(zip::CompressionMethod::Deflated)
-                        .compression_level(Some(6))
+                        .compression_level(Some(if eco { 1 } else { 6 }))
                 },
             )?;
             std::io::copy(&mut src, &mut z)?;
@@ -494,9 +460,23 @@ fn pack(
             None
         };
         if rar {
-            cmd.args(["a", "-cfg-", "-afzip", "-m5", "-r", "-ibck", "-y"]);
+            cmd.args([
+                "a",
+                "-cfg-",
+                "-afzip",
+                if eco { "-m1" } else { "-m5" },
+                "-r",
+                "-ibck",
+                "-y",
+            ]);
         } else {
-            cmd.args(["a", "-tzip", "-mx=9", "-y"]);
+            cmd.args([
+                "a",
+                "-tzip",
+                if eco { "-mx=1" } else { "-mx=9" },
+                if eco { "-mmt=1" } else { "-mmt=on" },
+                "-y",
+            ]);
         }
         if flat {
             cmd.current_dir(
@@ -597,6 +577,25 @@ fn generated(
 ) -> Result<()> {
     let path = dir.join(name);
     ensure!(!path.is_symlink(), "Unsafe document");
+    // A restarted job must accept its previously generated timestamp, without
+    // trusting changed notes, links or file metadata.
+    let saved;
+    let body = if name == "Release.html" && path.exists() {
+        saved = fs::read_to_string(&path)?;
+        let without_time = |s: &str| {
+            s.split_once("Saved at ").and_then(|(head, tail)| {
+                tail.split_once(" UTC</small>")
+                    .map(|(_, end)| format!("{head}{end}"))
+            })
+        };
+        ensure!(
+            without_time(body).is_some() && without_time(&saved) == without_time(body),
+            "Document conflict: {name}"
+        );
+        &saved
+    } else {
+        body
+    };
     let d = hash(body.as_bytes())?.1;
     if path.exists() {
         ensure!(
@@ -622,7 +621,10 @@ async fn download_release(
     let mut names = std::collections::HashSet::new();
     ensure!((1..=6).contains(&j.parallel), "Choose 1–6 downloads");
     ensure!(
-        matches!(j.engine.as_str(), "zip" | "none" | "7zip" | "winrar"),
+        matches!(
+            j.engine.as_str(),
+            "zip" | "none" | "7zip" | "winrar" | "7z" | "tar.gz" | "tar.xz"
+        ),
         "Unknown engine"
     );
     let selected: Vec<_> = r.files.iter().filter(|a| a.selected).collect();
@@ -661,6 +663,9 @@ async fn download_release(
             "Invalid or duplicate filename: {}",
             a.name
         )
+    }
+    if j.html {
+        ensure!(!names.contains("release.html"), "Release.html conflict")
     }
     if j.docs {
         for doc in [
@@ -781,6 +786,14 @@ async fn download_release(
         map.insert(a.name, d);
     }
     ready(app, &j.id).await?;
+    if j.html {
+        generated(
+            folder,
+            "Release.html",
+            &repository::release_html(&repo, r),
+            &mut map,
+        )?;
+    }
     if j.docs {
         report += if j.ar {
             "\n## الملفات المستبعدة\n"
@@ -873,7 +886,10 @@ async fn download_release(
         folder.to_path_buf()
     } else {
         let (dir, engine, hashes) = (folder.to_path_buf(), j.engine.clone(), map.clone());
-        tokio::task::spawn_blocking(move || pack(&dir, &engine, flat, &hashes)).await??
+        let eco = j.eco;
+        let _permit = archives::compression_slot(eco).await?;
+        ready(app, &j.id).await?;
+        tokio::task::spawn_blocking(move || pack(&dir, &engine, eco, flat, &hashes)).await??
     };
     Ok(json!({"path":output,"hashes":map,"bytes":bytes,"count":selected.len(),"kind":kind}))
 }
@@ -885,7 +901,17 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     );
     let url = format!("https://github.com/{repo}");
     let r = &j.r;
-    let all = history(app.clone()).map_err(anyhow::Error::msg)?;
+    let all = {
+        let db = database(app)?;
+        let mut query=db.prepare("SELECT body FROM history WHERE id=?1 OR rowid=(SELECT rowid FROM history WHERE json_extract(body,'$.job.batch')=?2 ORDER BY rowid DESC LIMIT 1)")?;
+        let records = query
+            .query_map([&j.id, &j.batch], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        records
+            .iter()
+            .map(|v| serde_json::from_str::<Value>(v))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     let previous = all.iter().find(|v| v["job"]["id"] == j.id);
     let root = if let Some(row) = all.iter().find(|v| v["job"]["batch"] == j.batch) {
         PathBuf::from(s(row, "root"))
@@ -998,26 +1024,17 @@ async fn run_job(app: tauri::AppHandle, job: Job) -> Result<Value, String> {
 }
 #[tauri::command]
 async fn audit(app: tauri::AppHandle, id: String) -> Result<String, String> {
-    (|| -> Result<_> {
-        let rows = history(app).map_err(anyhow::Error::msg)?;
-        let row = rows
-            .iter()
-            .find(|r| r["job"]["id"] == id)
-            .context("Missing record")?;
-        let data = &row["result"];
-        let path = PathBuf::from(s(data, "path"));
-        if data["flat"] == true {
-            flat::check(row)?;
-            return Ok("Verified".into());
-        }
-        let map = if path.is_dir() {
-            inventory(&path)?
-        } else {
-            audit_zip(&path)?
-        };
-        ensure!(json!(map) == data["hashes"], "Integrity check failed");
+    tauri::async_runtime::spawn_blocking(move || -> Result<String> {
+        let _guard = removal::Guard::acquire(&app, &id)?;
+        let body: String =
+            database(&app)?.query_row("SELECT body FROM history WHERE id=?1", [id], |row| {
+                row.get(0)
+            })?;
+        maintenance::verify_row(&serde_json::from_str(&body)?)?;
         Ok("Verified".to_string())
-    })()
+    })
+    .await
+    .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
 
@@ -1053,7 +1070,10 @@ async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
  for f in fs::read_dir(&root)?{
  let f=f?;let path=f.path();
  if prev.iter().any(|h|h["result"]["path"].as_str()==path.to_str()){continue}
- let data=if f.file_type()?.is_dir()&&path.join("Manifest.json").is_file(){
+ let mut inventory_cache=None;
+ let data=if f.file_type()?.is_file()&&[".tar.xz",".tar.gz",".7z"].iter().any(|ext|path.to_string_lossy().ends_with(ext)){
+ let (files,text)=archives::read(&path)?;inventory_cache=Some(files);text
+ }else if f.file_type()?.is_dir()&&path.join("Manifest.json").is_file(){
  fs::read_to_string(path.join("Manifest.json"))?
  }else if f.file_type()?.is_file()&&path.extension().is_some_and(|e|e=="zip"){
  let Ok(mut z)=zip::ZipArchive::new(fs::File::open(&path)?)else{continue};
@@ -1062,7 +1082,7 @@ async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
  }else{continue};
  let Ok(meta)=serde_json::from_str::<Value>(&data)else{continue};
  let Some(mut job)=meta.get("job").cloned()else{continue};
- let map=if path.is_dir(){inventory(&path)?}else{audit_zip(&path)?};
+ let map=if let Some(map)=inventory_cache{map}else if path.is_dir(){inventory(&path)?}else{audit_zip(&path)?};
  ensure!(meta["hashes"].as_object().context("No hashes")?.iter().all(|(k,d)|map.get(k).is_some_and(|v|d==v)),"Hash mismatch: {}",path.display());
  let id=uuid::Uuid::new_v4().to_string();
  job["id"]=json!(id);job["batch"]=json!(uuid::Uuid::new_v4().to_string());job["dir"]=json!(root);
@@ -1073,56 +1093,13 @@ async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
  })().map_err(|e|e.to_string())
 }
 
-async fn archive_cli(app: tauri::AppHandle, args: Vec<String>) -> Result<()> {
-    ensure!(
-        args.len() == 4,
-        "Expected mode, repository and existing absolute output directory"
-    );
-    let dir = args[3].clone();
-    ensure!(
-        Path::new(&dir).is_absolute(),
-        "An absolute output directory is required"
-    );
-    let project = inspect(&args[2], &dir).await?;
-    let source = args[1] == "--archive-source";
-    let mut release = project
-        .releases
-        .into_iter()
-        .find(|r| !r.pre)
-        .context("No stable release")?;
-    for a in &mut release.files {
-        a.selected = a.source == source || release.tag == "no-published-release";
-    }
-    let id = uuid::Uuid::new_v4().to_string();
-    let name = format!(
-        "{}-{}",
-        project.repo.split('/').last().unwrap(),
-        release.tag
-    );
-    let job = Job {
-        project_name: String::new(),
-        id: id.clone(),
-        batch: uuid::Uuid::new_v4().to_string(),
-        dir,
-        repo: project.repo,
-        home: project.home,
-        branch: project.branch,
-        name,
-        r: release,
-        engine: "zip".into(),
-        speed: 0,
-        parallel: 1,
-        lanes: 4,
-        flat: false,
-        docs: true,
-        links: true,
-        ar: true,
-    };
-    process(&app, &job).await?;
-    audit(app, id).await.map_err(anyhow::Error::msg)?;
-    Ok(())
-}
-
+mod accounts;
+mod archives;
+mod cli;
+mod developer;
+mod maintenance;
+mod repository;
+mod watch;
 mod webview;
 fn main() {
     webview::configure();
@@ -1144,11 +1121,17 @@ fn main() {
             let args: Vec<_> = std::env::args().collect();
             if matches!(
                 args.get(1).map(String::as_str),
-                Some("--archive-source" | "--archive-latest")
+                Some(
+                    "--archive-source"
+                        | "--archive-latest"
+                        | "--archive-all"
+                        | "--backup"
+                        | "--backup-owner"
+                )
             ) {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    match archive_cli(handle.clone(), args).await {
+                    match cli::run(handle.clone(), args).await {
                         Ok(()) => handle.exit(0),
                         Err(e) => {
                             eprintln!("{e:#}");
@@ -1156,13 +1139,32 @@ fn main() {
                         }
                     }
                 });
-            } else if !smoke_mode() {
-                app.get_webview_window("main").unwrap().show()?
+            } else {
+                let window =
+                    tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                        .build()?;
+                if !smoke_mode() {
+                    window.show()?
+                }
             }
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            accounts::account,
+            accounts::limits,
+            accounts::oauth,
+            watch::watch_notify,
+            watch::watch_compare,
+            watch::watch_website,
+            repository::catalog,
+            repository::refs,
+            repository::backup,
+            repository::stop_backup,
+            maintenance::report,
+            maintenance::audit_library,
+            maintenance::recover_queue,
+            developer::github,
             analyze,
             run_job,
             remove_record,
@@ -1189,8 +1191,8 @@ mod tests {
     }
     #[test]
     fn roundtrip() -> Result<()> {
-        for engine in ["zip", "7zip", "winrar"] {
-            if engine != "zip"
+        for engine in ["zip", "7zip", "winrar", "7z", "tar.gz", "tar.xz"] {
+            if matches!(engine, "winrar" | "7zip")
                 && !PathBuf::from(std::env::var("ProgramFiles")?)
                     .join(if engine == "winrar" {
                         "WinRAR/WinRAR.exe"
@@ -1205,13 +1207,18 @@ mod tests {
                 let dir = new_dir(&std::env::temp_dir(), "اختبار ١")?;
                 let folder = new_dir(&dir, "demo v1")?;
                 put(folder.join("a.txt"), "Hello")?;
+                put(folder.join("packed.zip"), "compressed input")?;
                 let expected = inventory(&folder)?;
-                let output = pack(&folder, engine, flat, &expected).context(engine)?;
+                let output = pack(&folder, engine, true, flat, &expected).context(engine)?;
                 assert_eq!(audit_zip(&output)?, expected);
                 assert_eq!(
-                    zip::ZipArchive::new(fs::File::open(&output)?)?
-                        .file_names()
-                        .any(|n| n == "a.txt"),
+                    if archives::special(&output) {
+                        archives::inspect(&output)?.2
+                    } else {
+                        zip::ZipArchive::new(fs::File::open(&output)?)?
+                            .file_names()
+                            .any(|n| n == "a.txt")
+                    },
                     flat
                 );
                 fs::remove_file(output).context("remove output")?;
@@ -1248,7 +1255,7 @@ mod validation {
         asset.size = 3;
         asset.digest = "sha256:bad".into();
         assert!(verify(&path, &asset).is_err());
-        assert!(pack(&one, "zip", false, &Default::default()).is_err());
+        assert!(pack(&one, "zip", false, false, &Default::default()).is_err());
         assert!(path.exists());
         fs::remove_file(path)?;
         fs::remove_dir(one)?;
