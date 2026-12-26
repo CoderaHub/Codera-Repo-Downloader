@@ -29,6 +29,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { desktopDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -191,6 +192,19 @@ const store = create<Store>()(
     },
   ),
 );
+type Sample = {
+  id: string;
+  file: string;
+  state: string;
+  done: number;
+  size: number;
+  rate: number;
+  wait: number;
+  at: number;
+};
+// Restored samples are display hints only. Rust checks the partial file before resuming.
+type Checkpoint = Pick<Sample, "id" | "file" | "done" | "size">;
+const samples = new Map<string, Sample>();
 const set = store.setState;
 const bytes = (n: number) => {
   let k = 0;
@@ -493,16 +507,6 @@ function App() {
     [visibleRows, showMore] = useState(25),
     [finalizing, pack] = useState<Record<string, boolean>>({}),
     [target, choose] = useState<{ job: Job; path: string } | null>(null);
-  type Sample = {
-    id: string;
-    file: string;
-    state: string;
-    done: number;
-    size: number;
-    rate: number;
-    wait: number;
-    at: number;
-  };
   const info = useRef<HTMLDialogElement>(null),
     removal = useRef<HTMLDialogElement>(null);
   const [paths, setWorkspace] = useState<Record<string, string>>({});
@@ -547,7 +551,6 @@ function App() {
       document.removeEventListener("keydown", key);
     };
   }, [menu]);
-  const samples = useRef<Record<string, Sample>>({});
   const [now, clock] = useState(Date.now);
   useEffect(() => {
     if (!busy || tab !== 1) return;
@@ -592,13 +595,14 @@ function App() {
     const list = j.r.files
       .filter((a) => a.selected)
       .map((a) => {
-        const p = samples.current[j.id + ":" + a.name];
+        const p = samples.get(j.id + ":" + a.name);
         return {
           name: a.name,
           size: p?.size || a.size,
-          done: p?.done || 0,
+          done: packing ? p?.size || a.size || p?.done || 0 : p?.done || 0,
           rate: !paused && p && now - p.at < 2500 ? p.rate : 0,
           state:
+            packing ? "done" :
             p?.state === "downloading" && !paused && now - p.at > 2500
               ? "waiting"
               : p?.state || "queued",
@@ -615,6 +619,8 @@ function App() {
         .map((v) => String(v).padStart(2, "0"))
         .join(":");
     const states: Record<string, string> = {
+      paused: l("Paused", "متوقف مؤقتًا", "Пауза"),
+      restored: l("Last reported", "آخر تقدم مسجل", "Последние данные"),
       waiting: l("Waiting for data", "بانتظار البيانات", "Ожидание данных"),
       queued: l("Queued", "بالانتظار", "В очереди"),
       connecting: l("Connecting", "جارٍ الاتصال", "Подключение"),
@@ -682,7 +688,10 @@ function App() {
                 {v.name}
               </b>
               <small>
-                {states[v.state]} {v.state === "retry" && v.wait + "s"}
+                {paused && ["downloading", "retry", "connecting"].includes(v.state)
+                  ? states.paused
+                  : states[v.state]}{" "}
+                {!paused && v.state === "retry" && v.wait + "s"}
               </small>
             </div>
             <div dir="ltr">
@@ -759,7 +768,7 @@ function App() {
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
     const un = listen<Sample>("progress", ({ payload: p }) => {
-      samples.current[p.id + ":" + p.file] = { ...p, at: Date.now() };
+      samples.set(p.id + ":" + p.file, { ...p, at: Date.now() });
     });
     const work = listen<{ id: string; folder: string }>("workspace", (e) =>
       setWorkspace((old) => ({ ...old, [e.payload.id]: e.payload.folder })),
@@ -831,8 +840,8 @@ function App() {
           lock.current.delete(id);
           running((old) => old.filter((v) => v !== id));
           pack((old) => ({ ...old, [id]: false }));
-          for (const [key, value] of Object.entries(samples.current))
-            if (value.id === id) delete samples.current[key];
+          for (const [key, value] of samples)
+            if (value.id === id) samples.delete(key);
           if (power.current && !store.getState().queue.length) {
             power.current = false;
             setShutdown(false);
@@ -1347,6 +1356,9 @@ function App() {
     [plan],
   );
   const size = files.reduce((n, a) => n + a.size, 0);
+  const requiredSpace = size * (c.engine === "none" && !c.flat
+    ? 1
+    : c.engine === "winrar" ? 3 : 2);
   function toggle(tag: string, index: number, on: boolean) {
     if (plan)
       show({
@@ -1761,7 +1773,7 @@ function App() {
                 <i />
                 {packing
                   ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
-                  : paused
+                  : paused || (queue.length > 0 && !allowed.length)
                     ? l("Paused", "متوقف مؤقتًا", "Пауза")
                     : busy
                       ? t("جارٍ التنزيل", "Downloading")
@@ -1769,7 +1781,7 @@ function App() {
               </span>
             </header>
           )}
-          {tab !== -1 && (msg || hist.error) && (
+          {(msg || (tab !== -1 && hist.error)) && (
             <button className="notice" onClick={() => note("")}>
               {msg || String(hist.error)} ×
             </button>
@@ -1930,14 +1942,7 @@ function App() {
                       ? " + " + t("حجم المصدر غير معلوم", "source size unknown")
                       : ""}{" "}
                     · {t("المساحة التقديرية", "estimated space")}{" "}
-                    {bytes(
-                      size *
-                        (c.engine === "none"
-                          ? 1
-                          : c.engine === "winrar"
-                            ? 3
-                            : 2),
-                    )}{" "}
+                    {bytes(requiredSpace)}{" "}
                     · {t("متاح", "free")} {bytes(plan.free)}
                   </p>
                   <details className="tree">
@@ -2099,13 +2104,7 @@ function App() {
                       disabled={
                         !files.length ||
                         !c.dir ||
-                        size *
-                          (c.engine === "none"
-                            ? 1
-                            : c.engine === "winrar"
-                              ? 3
-                              : 2) >
-                          plan.free
+                        requiredSpace > plan.free
                       }
                       onClick={() => {
                         selectBatch(enqueue(plan, c, ar));
@@ -2279,7 +2278,9 @@ function App() {
                         <Trash2 size={17} />
                       </button>
                     </div>
-                    {active.includes(j.id) && meter(j)}
+                    {(active.includes(j.id) ||
+                      j.r.files.some((file) => samples.has(j.id + ":" + file.name))) &&
+                      meter(j)}
                   </article>
                 ))}
               {rows
@@ -2501,23 +2502,45 @@ function App() {
 }
 async function start() {
   const raw = await invoke<string>("recover_queue");
-  if (raw) set(JSON.parse(raw));
+  if (raw) {
+    const { queue, held, halted, progress } = JSON.parse(raw) as {
+      queue: Job[];
+      held?: string[];
+      halted?: boolean;
+      progress?: Checkpoint[];
+    };
+    set({ queue, held: held || [], halted: !!halted });
+    for (const { id, file, done, size } of progress || []) {
+      if (!Number.isSafeInteger(done) || done <= 0 ||
+          !Number.isSafeInteger(size) || size < 0 || (size && done > size))
+        continue;
+      samples.set(id + ":" + file, {
+        id, file, done, size, state: "restored", rate: 0, wait: 0, at: 0,
+      });
+    }
+  }
   let tail = Promise.resolve();
+  function report(error: unknown) {
+    console.error(error);
+    window.dispatchEvent(
+      new CustomEvent("journal-error", { detail: String(error) }),
+    );
+  }
   function snapshot(state: Store) {
+    const ids = new Set(state.queue.map((job) => job.id));
+    const progress: Checkpoint[] = [];
+    for (const { id, file, done, size } of samples.values()) {
+      if (done > 0 && ids.has(id)) progress.push({ id, file, done, size });
+    }
     const body = JSON.stringify({
       queue: state.queue,
       held: state.held || [],
       halted: !!state.halted,
+      progress,
     });
-    tail = tail
-      .then(() => invoke<void>("recover_queue", { body }))
-      .catch((e) => {
-        console.error(e);
-        document.title = String(e);
-        window.dispatchEvent(
-          new CustomEvent("journal-error", { detail: String(e) }),
-        );
-      });
+    // A failed write must not block the next snapshot or count as a saved queue.
+    tail = tail.catch(() => {}).then(() => invoke<void>("recover_queue", { body }));
+    void tail.catch(report);
   }
   store.subscribe((s, prev) => {
     if (
@@ -2528,6 +2551,45 @@ async function start() {
       snapshot(s);
   });
   if (!raw) snapshot(store.getState());
+
+  // Both Alt+F4 and the title-bar button request a normal window close.
+  // Unlisten before replaying it, so no force-destroy permission is needed.
+  const win = getCurrentWindow();
+  let closing = false;
+  async function guardClose() {
+    const unlisten = await win.onCloseRequested(async (event) => {
+      event.preventDefault();
+      if (closing) return;
+      closing = true;
+      try {
+        snapshot(store.getState());
+        let pending;
+        do {
+          pending = tail;
+          await pending;
+        } while (pending !== tail);
+      } catch (error) {
+        const warning = i18n.language === "ar"
+          ? "تعذّر حفظ الطابور. هل تريد الإغلاق دون حفظ آخر التغييرات؟"
+          : i18n.language === "ru"
+            ? "Не удалось сохранить очередь. Закрыть без сохранения последних изменений?"
+            : "Could not save the queue. Close without saving the latest changes?";
+        if (!window.confirm(warning + "\n\n" + String(error))) {
+          closing = false;
+          return;
+        }
+      }
+      await unlisten();
+      try {
+        await win.close();
+      } catch (error) {
+        closing = false;
+        report(error);
+        await guardClose();
+      }
+    });
+  }
+  await guardClose();
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={qc}>
       <App />
