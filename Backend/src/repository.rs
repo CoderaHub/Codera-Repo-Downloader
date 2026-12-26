@@ -171,7 +171,7 @@ pub(crate) fn release_html(repo: &str, r: &Release) -> String {
     let mut body = format!(
         "<p>{} · {}</p><pre>{}</pre><h2>Files</h2><ul>",
         escape(&r.date),
-        if r.pre { "Pre-release" } else { "Release" },
+        if r.direct { "Direct asset" } else if r.pre { "Pre-release" } else { "Release" },
         escape(&r.body)
     );
     for file in &r.files {
@@ -288,6 +288,7 @@ async fn pages(c: &Client, root: &Path, info: &Value, repo: &str) -> Result<Valu
             })
             .collect();
         releases.push(Release {
+            direct: false,
             tag: s(&row, "tag_name"),
             date: s(&row, "published_at"),
             body: s(&row, "body"),
@@ -910,6 +911,7 @@ mod tests {
         assert_eq!(saved_at(0), "1970-01-01 00:00:00 UTC");
         assert_eq!(saved_at(951782400), "2000-02-29 00:00:00 UTC");
         let value = Release {
+            direct: false,
             tag: "feature/test".into(),
             date: String::new(),
             pre: true,

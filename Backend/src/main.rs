@@ -23,6 +23,8 @@ struct Asset {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Release {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    direct: bool,
     tag: String,
     date: String,
     pre: bool,
@@ -117,6 +119,9 @@ async fn inspect(input: &str, dir: &str) -> Result<Project> {
         let rows = rows.as_array().context("Missing releases")?;
         for v in rows.iter().filter(|v| v["draft"] == false) {
             let tag = s(v, "tag_name");
+            if requested.is_some_and(|t| t != tag && t != segment(&tag)) {
+                continue;
+            }
             let mut assets = v["assets"].as_array().context("Missing assets")?.clone();
             if assets.len() >= 30 {
                 assets.clear();
@@ -166,6 +171,7 @@ async fn inspect(input: &str, dir: &str) -> Result<Project> {
                 selected: false,
             });
             releases.push(Release {
+                direct: false,
                 latest: tag == latest,
                 tag,
                 date: s(v, "published_at"),
@@ -184,6 +190,7 @@ async fn inspect(input: &str, dir: &str) -> Result<Project> {
         let sha = s(&head, "sha");
         ensure!(!sha.is_empty(), "No source snapshot");
         releases.push(Release {
+            direct: false,
             tag: "no-published-release".into(),
             date: s(&head["commit"]["committer"], "date"),
             pre: false,
@@ -691,7 +698,9 @@ async fn download_release(
     } else {
         format!("{url}/releases/tag/{}", segment(&r.tag))
     };
-    let sha = if snapshot {
+    let sha = if r.direct {
+        "Unavailable".into()
+    } else if snapshot {
         r.files[0].url.split('/').last().unwrap().into()
     } else {
         tokio::time::timeout(
@@ -705,7 +714,9 @@ async fn download_release(
         .unwrap_or_else(|| "Unavailable".into())
     };
     ready(app, &j.id).await?;
-    let kind = if snapshot {
+    let kind = if r.direct {
+        "Direct asset"
+    } else if snapshot {
         "Snapshot"
     } else if r.pre {
         "Pre-release"
@@ -1013,7 +1024,23 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
 }
 #[tauri::command]
 async fn analyze(repo: String, dir: String) -> Result<Project, String> {
-    inspect(&repo, &dir).await.map_err(|e| format!("{e:#}"))
+    if repo.contains("/releases/download/") {
+        return direct::inspect_asset(repo.trim(), &dir).await.map_err(|e| format!("{e:#}"));
+    }
+    // A manual preview must not trap the UI behind an hour-long quota wait.
+    // Downloads and scheduled background tasks retain their automatic retries.
+    let work = inspect(&repo, &dir);
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            result = &mut work => return result.map_err(|e| format!("{e:#}")),
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                if let Some(until) = accounts::long_wait() {
+                    return Err(format!("quota-until:{until}"));
+                }
+            }
+        }
+    }
 }
 #[tauri::command]
 async fn run_job(app: tauri::AppHandle, job: Job) -> Result<Value, String> {
@@ -1097,6 +1124,7 @@ mod accounts;
 mod archives;
 mod cli;
 mod developer;
+mod direct;
 mod maintenance;
 mod repository;
 mod watch;

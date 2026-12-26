@@ -274,6 +274,10 @@ struct Quota {
     observed: u64,
 }
 static QUOTA: Mutex<Option<Quota>> = Mutex::new(None);
+pub(super) fn long_wait() -> Option<u64> {
+    let until = QUOTA.lock().unwrap().as_ref()?.until;
+    (until > now() + 30).then_some(until)
+}
 fn update_quota(r: &Response, wait: Option<u64>, reason: &str) {
     if !api_origin(r.url()) {
         return;

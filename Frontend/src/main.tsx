@@ -93,6 +93,7 @@ type FileRow = {
   url: string;
 };
 type Rel = {
+  direct?: boolean;
   tag: string;
   date: string;
   pre: boolean;
@@ -220,7 +221,7 @@ function nameOf(p: Plan, r: Rel, c: Config) {
     Version: version(r.tag),
     Tag: r.tag,
     PublishDate: r.date.slice(0, 10),
-    ReleaseType: r.pre ? "Pre-release" : "Stable",
+    ReleaseType: r.direct ? "Direct" : r.pre ? "Pre-release" : "Stable",
     CustomName: c.custom || project,
   };
   return r.tag === "no-published-release"
@@ -339,7 +340,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
             );
           return {
             ...a,
-            selected: !!(
+            selected: r.direct ? !done : !!(
               ok &&
               !done &&
               !exc?.test(n) &&
@@ -739,7 +740,16 @@ function App() {
       }
       note("");
     },
-    onError: (e) => note(String(e)),
+    onError: (e) => {
+      const quota = /^quota-until:(\d+)$/.exec(String(e));
+      if (!quota) return note(String(e));
+      const reset = new Date(Number(quota[1]) * 1000).toLocaleString(i.language);
+      note(l(
+        `GitHub request limit reached. Retry after ${reset}, switch accounts or paste a public release file URL.`,
+        `بلغت حد طلبات GitHub. أعد المحاولة بعد ${reset} أو بدّل الحساب أو الصق رابط ملف إصدار عام.`,
+        `Лимит запросов GitHub исчерпан. Повторите после ${reset}, смените аккаунт или вставьте ссылку на публичный файл релиза.`,
+      ));
+    },
   });
   useEffect(() => {
     document.documentElement.dir = ar ? "rtl" : "ltr";
@@ -1376,7 +1386,9 @@ function App() {
       header: t("النوع", "Type"),
       cell: ({ row: { original: r } }) => (
         <em>
-          {r.tag === "no-published-release"
+          {r.direct
+            ? l("Direct file", "ملف مباشر", "Прямой файл")
+            : r.tag === "no-published-release"
             ? t("لقطة", "Snapshot")
             : r.pre
               ? t("تجريبي", "Preview")
@@ -1770,9 +1782,10 @@ function App() {
                 <div className="line">
                   <label className="grow">
                     <Github size={17} />
-                    {t(
-                      "رابط المستودع أو صفحة الإصدارات",
-                      "Repository or releases URL",
+                    {l(
+                      "Repository, releases or public asset URL",
+                      "رابط المستودع أو الإصدارات أو ملف إصدار عام",
+                      "Ссылка на репозиторий, релизы или публичный файл",
                     )}
                     <input
                       dir="ltr"
@@ -1867,6 +1880,13 @@ function App() {
                 <section>
                   <div className="line">
                     <strong dir="ltr">{plan.repo}</strong>
+                    {plan.releases[0]?.direct && (
+                      <small>{l(
+                        "Direct file · size and local hash only",
+                        "ملف مباشر · التحقق بالحجم والبصمة المحلية فقط",
+                        "Прямой файл · размер и локальная хеш-сумма",
+                      )}</small>
+                    )}
                     <span className="grow" />
                     <button
                       onClick={() =>
