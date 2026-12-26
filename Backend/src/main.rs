@@ -387,12 +387,18 @@ fn audit_zip(path: &Path) -> Result<std::collections::BTreeMap<String, String>> 
     ensure!(!map.is_empty(), "Empty archive");
     Ok(map)
 }
+// Deflate may expand incompressible input beyond the classic ZIP size field.
+fn needs_zip64(size: u64, stored: bool) -> bool {
+    size >= u32::MAX as u64 || (!stored && size >= 1 << 31)
+}
+
 fn pack(
     folder: &Path,
     engine: &str,
     eco: bool,
     flat: bool,
     expected: &std::collections::BTreeMap<String, String>,
+    temp: &Path,
 ) -> Result<PathBuf> {
     let map = expected.clone();
     let entries = fs::read_dir(folder)?.collect::<std::io::Result<Vec<_>>>()?;
@@ -410,8 +416,8 @@ fn pack(
     let ext = archives::extension(engine);
     let target = parent.join(format!("{name}.{ext}"));
     ensure!(!target.exists(), "Archive exists");
-    let temp = parent.join(format!(".{}.{ext}", uuid::Uuid::new_v4()));
-    let _cleanup = archives::PartialArchive(temp.clone());
+    ensure!(!temp.try_exists()? && !temp.is_symlink(), "Archive staging conflict");
+    let _cleanup = archives::PartialArchive(temp.to_path_buf());
     if archives::special(&temp) {
         archives::create(&temp, folder, &map, flat, eco)?;
     } else if engine == "zip" {
@@ -423,7 +429,7 @@ fn pack(
             let mut src = fs::File::open(folder.join(key))?;
             let stored = archives::stored(key);
             let options = zip::write::SimpleFileOptions::default()
-                .large_file(src.metadata()?.len() >= u32::MAX as u64);
+                .large_file(needs_zip64(src.metadata()?.len(), stored));
             z.start_file(
                 if flat {
                     key.clone()
@@ -521,20 +527,16 @@ fn pack(
     ensure!(audit_zip(&temp)? == map, "Zip contents mismatch");
     ensure!(!target.exists(), "Archive conflict");
     fs::rename(temp, &target)?;
-    for (key, d) in map {
-        let file = folder.join(key);
-        if hash(fs::File::open(&file)?)?.1 == d {
-            fs::remove_file(file)?
-        }
-    }
-    if folder.exists() {
-        fs::remove_dir(folder).context("remove empty folder")?;
-    }
+    packing::cleanup(folder, &map)?;
     Ok(target)
 }
 fn database(app: &tauri::AppHandle) -> Result<rusqlite::Connection> {
-    let dir = if smoke_mode() || std::env::var_os("ARCHIVIST_TEST_DB").is_some() {
-        std::env::temp_dir().join("Smoke")
+    let test_db = std::env::var_os("ARCHIVIST_TEST_DB");
+    let dir = if smoke_mode() || test_db.is_some() {
+        // Only an explicit absolute debug path survives a Run-Dev session.
+        test_db.map(PathBuf::from)
+            .filter(|p| cfg!(debug_assertions) && !smoke_mode() && p.is_absolute())
+            .unwrap_or_else(|| std::env::temp_dir().join("Smoke"))
     } else {
         app.path().app_local_data_dir()?
     };
@@ -620,7 +622,13 @@ async fn download_release(
     j: &Job,
     root: &Path,
     folder: &Path,
+    row: &mut Value,
 ) -> Result<Value> {
+    if let Some(saved) = row.get("packing") {
+        let checkpoint: packing::Checkpoint = serde_json::from_value(saved.clone())?;
+        app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
+        return checkpoint.run(app, j, folder, true).await;
+    }
     let r = &j.r;
     let repo = repository(&j.repo)?;
     let url = format!("https://github.com/{repo}");
@@ -656,7 +664,7 @@ async fn download_release(
     ensure!(
         fs2::available_space(&folder)?
             >= total.saturating_add(archive_bytes.saturating_mul(match j.engine.as_str() {
-                "none" => 0,
+                "none" if !j.flat => 0,
                 "winrar" => 2,
                 _ => 1,
             })),
@@ -887,22 +895,26 @@ async fn download_release(
     ready(app, &j.id).await?;
     app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
     let flat = j.flat;
+    if flat || j.engine != "none" {
+        // Source snapshots can have no declared size until the download completes.
+        let needed = bytes.saturating_mul(if j.engine == "winrar" { 2 } else { 1 });
+        ensure!(fs2::available_space(folder)? >= needed, "Insufficient space");
+    }
     if flat && j.engine == "none" {
-        let hashes = flat::publish(folder, &map)?;
+        let dir = folder.to_path_buf();
+        let hashes = tokio::task::spawn_blocking(move || flat::publish(&dir, &map)).await??;
         return Ok(
             json!({"path":root,"flat":true,"hashes":hashes,"bytes":bytes,"count":selected.len(),"kind":kind}),
         );
     }
-    let output = if j.engine == "none" {
-        folder.to_path_buf()
-    } else {
-        let (dir, engine, hashes) = (folder.to_path_buf(), j.engine.clone(), map.clone());
-        let eco = j.eco;
-        let _permit = archives::compression_slot(eco).await?;
-        ready(app, &j.id).await?;
-        tokio::task::spawn_blocking(move || pack(&dir, &engine, eco, flat, &hashes)).await??
-    };
-    Ok(json!({"path":output,"hashes":map,"bytes":bytes,"count":selected.len(),"kind":kind}))
+    if j.engine == "none" {
+        return Ok(json!({"path":folder,"hashes":map,"bytes":bytes,"count":selected.len(),"kind":kind}));
+    }
+    let checkpoint = packing::Checkpoint::new(map, bytes, selected.len(), kind);
+    checkpoint.check_new(folder, &j.engine)?;
+    row["packing"] = serde_json::to_value(&checkpoint)?;
+    save(app, &j.id, row)?;
+    checkpoint.run(app, j, folder, false).await
 }
 async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     let repo = repository(&j.repo)?;
@@ -953,20 +965,33 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     } else {
         new_dir(&root, &j.name)?
     };
+    let checkpoint = previous.filter(|v| v.get("packing").is_some());
+    if let Some(saved) = checkpoint {
+        ensure!(
+            saved["job"] == serde_json::to_value(j)? && j.engine != "none",
+            "Archive checkpoint belongs to a different job"
+        );
+    }
     ensure!(
         root.parent() == Some(Path::new(&j.dir))
             && !root.is_symlink()
-            && folder.is_dir()
+            && (folder.is_dir() || checkpoint.is_some())
             && folder.parent() == Some(root.as_path())
             && !folder.is_symlink(),
         "Invalid workspace"
     );
     app.emit("workspace", json!({"id":j.id,"folder":folder}))?;
     let mut row = json!({"job":j,"root":root,"folder":folder,"state":"active","time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()});
+    if let Some(saved) = checkpoint {
+        row["packing"] = saved["packing"].clone();
+    }
     save(app, &j.id, &row)?;
-    let result = download_release(app, j, &root, &folder).await;
+    let result = download_release(app, j, &root, &folder, &mut row).await;
     match &result {
         Ok(data) => {
+            if let Some(fields) = row.as_object_mut() {
+                fields.remove("packing");
+            }
             row["state"] = json!("done");
             row["result"] = data.clone()
         }
@@ -1122,6 +1147,7 @@ async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
 
 mod accounts;
 mod archives;
+mod packing;
 mod cli;
 mod developer;
 mod direct;
@@ -1237,7 +1263,8 @@ mod tests {
                 put(folder.join("a.txt"), "Hello")?;
                 put(folder.join("packed.zip"), "compressed input")?;
                 let expected = inventory(&folder)?;
-                let output = pack(&folder, engine, true, flat, &expected).context(engine)?;
+                let temp = dir.join(format!(".stage.{}", archives::extension(engine)));
+                let output = pack(&folder, engine, true, flat, &expected, &temp).context(engine)?;
                 assert_eq!(audit_zip(&output)?, expected);
                 assert_eq!(
                     if archives::special(&output) {
@@ -1283,7 +1310,7 @@ mod validation {
         asset.size = 3;
         asset.digest = "sha256:bad".into();
         assert!(verify(&path, &asset).is_err());
-        assert!(pack(&one, "zip", false, false, &Default::default()).is_err());
+        assert!(pack(&one, "zip", false, false, &Default::default(), &base.join(".temp.zip")).is_err());
         assert!(path.exists());
         fs::remove_file(path)?;
         fs::remove_dir(one)?;
