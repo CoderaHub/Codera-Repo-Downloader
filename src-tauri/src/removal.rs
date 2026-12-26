@@ -68,6 +68,9 @@ pub(super) fn delete_output(row: &Value) -> Result<()> {
                 "Manifest.json".into(),
             ])
         }
+        if job.html {
+            names.insert("Release.html".into());
+        }
         if job.links {
             names.insert("Release-Page.url".into());
         }
