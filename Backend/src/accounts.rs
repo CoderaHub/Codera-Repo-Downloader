@@ -662,6 +662,29 @@ pub async fn oauth(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn device_login_timeout_cancel_and_redaction() -> Result<()> {
+        // These tests never open a browser, issue an OAuth request or store a token.
+        assert!(oauth("start".into(), Some("bad/id".into()), None).await.is_err());
+        let device = |expires| Device {
+            client_id: "test-client".into(),
+            code: "private-test-value".into(),
+            user_code: "display-value".into(),
+            expires,
+            interval: 5,
+            next: now() + 300,
+        };
+        *DEVICE.lock().await = Some(device(now() + 600));
+        let status = oauth("poll".into(), None, None).await.unwrap();
+        assert_eq!(status["code"], "display-value");
+        assert!(!status.to_string().contains("private-test-value"));
+        oauth("cancel".into(), None, None).await.unwrap();
+        assert!(oauth("status".into(), None, None).await.unwrap().is_null());
+        *DEVICE.lock().await = Some(device(now() - 1));
+        assert!(oauth("poll".into(), None, None).await.unwrap_err().contains("expired"));
+        assert!(DEVICE.lock().await.is_none());
+        Ok(())
+    }
     #[test]
     fn auth_origin_is_exact() {
         assert!(api_origin(
