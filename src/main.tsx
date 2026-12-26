@@ -1,3 +1,17 @@
+import { Accounts } from "./Accounts";
+import Repository from "./Repository";
+import { Watchlist } from "./Watchlist";
+import { Developer } from "./Developer";
+import { Integrity, SettingsFile } from "./LibraryTools";
+import { Bell, Database, UserRound, Terminal } from "lucide-react";
+export { store, select, enqueue, defaults };
+export type { Config, Row, Job, Plan };
+const suffix = (engine: string) =>
+  engine === "none"
+    ? ""
+    : ["tar.gz", "tar.xz", "7z"].includes(engine)
+      ? "." + engine
+      : ".zip";
 import { useGradient } from "./GradientPicker";
 import { TitleBar, Tray } from "./Chrome";
 import { ru } from "./ru";
@@ -117,6 +131,10 @@ const defaults = {
   custom: "",
   engine: "zip",
   previousEngine: "zip",
+  eco: false,
+  html: true,
+  auditMinutes: 0,
+  extensions: "",
   naming: "original",
   aliases: {} as Record<string, string>,
   speed: 0,
@@ -159,13 +177,17 @@ type Store = {
   profiles: Record<string, Config>;
   limit?: number;
   held?: string[];
+  halted?: boolean;
   queue: Job[];
   watched: Record<string, Config>;
 };
 const store = create<Store>()(
   persist<Store>(
     () => ({ cfg: defaults, dark: true, profiles: {}, queue: [], watched: {} }),
-    { name: "archivist-v1" },
+    {
+      name: "archivist-v1",
+      partialize: (s) => ({ ...s, queue: [], held: [] }),
+    },
   ),
 );
 const set = store.setState;
@@ -224,6 +246,11 @@ function platforms(c: Config, pre: boolean) {
 function select(p: Plan, c: Config, rows: Row[]) {
   const inc = c.pattern ? new RegExp(c.pattern, "i") : null,
     exc = c.exclude ? new RegExp(c.exclude, "i") : null;
+  const extensions = (c.extensions || "")
+    .toLowerCase()
+    .split(/[,;\s]+/)
+    .filter(Boolean)
+    .map((x) => "." + x.replace(/^\*?\./, ""));
   const enabled = (r: Rel) => (r.pre ? c.pre : c.includeStable !== false);
   const eligible = p.releases.filter(enabled);
   const stable = eligible.find((r) => !r.pre);
@@ -316,6 +343,8 @@ function select(p: Plan, c: Config, rows: Row[]) {
               ok &&
               !done &&
               !exc?.test(n) &&
+              (!extensions.length ||
+                extensions.some((ext) => n.toLowerCase().endsWith(ext))) &&
               (inc
                 ? inc.test(n)
                 : match ||
@@ -358,12 +387,52 @@ function Button({
   return <C {...props} />;
 }
 const qc = new QueryClient();
+// WebView refresh can replace the UI while the native transfer is still alive.
+// Attach to that operation without running a second writer for the same job.
+async function startTransfer(job: Job) {
+  try {
+    await invoke("run_job", { job });
+    return;
+  } catch (error) {
+    if (String(error) !== "Busy") throw error;
+  }
+  const id = job.id;
+  const member = () => store.getState().queue.some((j) => j.id === id);
+  if (!member()) return;
+  const saved = (await invoke<Row[]>("history")).find(
+    (row) => row.job.id === id,
+  );
+  if (!saved) throw Error("Missing active download");
+  if (saved.state === "done") return;
+  if (saved.state !== "active") throw Error(saved.error || saved.state);
+  if (
+    !store.getState().halted &&
+    !(store.getState().held || []).includes(job.batch)
+  )
+    await invoke("control", { id, action: "resume" });
+  while (member()) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const row = (await invoke<Row[]>("history")).find((r) => r.job.id === id);
+    if (!row || row.state === "done") return;
+    if (row.state !== "active") throw Error(row.error || row.state);
+  }
+}
 function App() {
   const { i18n: i } = useTranslation(),
     ar = i.language === "ar",
     t = (a: string, b: string) =>
       ar ? a : i.language === "ru" ? (ru[b] ?? b) : b;
-  const { cfg, dark, profiles, queue, watched, limit = 1, held = [] } = store();
+  const {
+    cfg,
+    dark,
+    profiles,
+    queue,
+    watched,
+    limit = 1,
+    held = [],
+    halted: paused = false,
+  } = store();
+  const pause = (halted: boolean) => set({ halted });
   const c = React.useMemo(
     () => ({ ...defaults, ...cfg, betaOS: platforms(cfg, true).join(",") }),
     [cfg],
@@ -384,6 +453,9 @@ function App() {
             "aliases",
             "naming",
             "previousEngine",
+            "eco",
+            "html",
+            "auditMinutes",
             "flat",
             "engine",
             "speed",
@@ -414,7 +486,6 @@ function App() {
     [focus, selectBatch] = useState(""),
     [fold, collapse] = useState(localStorage.fold === "1"),
     [menu, openMenu] = useState(false),
-    [paused, pause] = useState(false),
     [expanded, expand] = useState(""),
     [label, title] = useState(""),
     [filter, search] = useState(""),
@@ -440,6 +511,10 @@ function App() {
   const batches = [...new Set(queue.map((j) => j.batch))];
   const allowed = batches.filter((id) => !held.includes(id)).slice(0, limit);
   const frozen = (j: Job) => paused || !allowed.includes(j.batch);
+  const mainPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    mainPanel.current?.scrollTo(0, 0);
+  }, [tab, focus]);
   function hold(batch: string) {
     set({
       held: held.includes(batch)
@@ -630,7 +705,6 @@ function App() {
     suspended = useRef(new Set<string>()),
     power = useRef(false);
   const [shutdown, setShutdown] = useState(false);
-  const [updates, setUpdates] = useState<Record<string, string>>({});
   useEffect(() => {
     if (hist.isSuccess || hist.error)
       invoke<boolean>("smoke_mode").then(async (mode) => {
@@ -643,6 +717,15 @@ function App() {
       });
   }, [hist.isSuccess, hist.error]);
   const rows = hist.data || [];
+  useEffect(() => {
+    const failure = (e: Event) => note((e as CustomEvent).detail);
+    window.addEventListener("journal-error", failure);
+    return () => window.removeEventListener("journal-error", failure);
+  }, []);
+  const orphaned = rows.filter(
+    (row) => row.state === "active" && !queue.some((j) => j.id === row.job.id),
+  );
+
   const analyze = useMutation({
     mutationFn: async () =>
       invoke<Plan>("analyze", { repo: repo.trim(), dir: c.dir }),
@@ -704,7 +787,7 @@ function App() {
       lock.current.add(id);
       running((old) => [...old, id]);
       const done = rows.some((h) => h.job.id === job.id && h.state === "done");
-      (done ? Promise.resolve() : invoke("run_job", { job }))
+      (done ? Promise.resolve() : startTransfer(job))
         .catch((e) => {
           power.current = false;
           setShutdown(false);
@@ -729,7 +812,12 @@ function App() {
               await erase(job.id, files);
           }
           suspended.current.delete(id);
-          set((s) => ({ queue: s.queue.filter((q) => q.id !== id) }));
+          set((s) => ({
+            queue: s.queue.filter((q) => q.id !== id),
+            held: s.queue.some((q) => q.batch === job.batch && q.id !== id)
+              ? s.held
+              : s.held?.filter((b) => b !== job.batch),
+          }));
           lock.current.delete(id);
           running((old) => old.filter((v) => v !== id));
           pack((old) => ({ ...old, [id]: false }));
@@ -743,49 +831,6 @@ function App() {
         });
     }
   }, [queue, limit, held, hist.isSuccess, paused]);
-  async function check() {
-    for (const [repo, config] of Object.entries(watched))
-      try {
-        const p = select(
-          await invoke<Plan>("analyze", { repo, dir: config.dir }),
-          { ...config, skip: true },
-          rows,
-        );
-        const count = p.releases.filter((r) =>
-          r.files.some((a) => a.selected),
-        ).length;
-        setUpdates((u) => ({
-          ...u,
-          [repo]:
-            p.releases
-              .filter((r) => r.files.some((a) => a.selected))
-              .map((r) => r.tag)
-              .join(" · ") || "✓",
-        }));
-        if (count) {
-          note(
-            repo +
-              " · " +
-              count +
-              " " +
-              t("إصدارات متاحة", "available releases"),
-          );
-          if (
-            config.auto &&
-            !store.getState().queue.some((j) => j.repo === repo)
-          )
-            enqueue(p, config, ar);
-        }
-      } catch (e) {
-        note(String(e));
-      }
-  }
-  useEffect(() => {
-    if (c.watch > 0) {
-      const id = setInterval(check, Math.max(5, c.watch) * 60000);
-      return () => clearInterval(id);
-    }
-  }, [watched, c.watch, rows]);
   const nav = [
     t("تنزيل جديد", "New download"),
     t("قائمة الانتظار", "Queue"),
@@ -793,8 +838,23 @@ function App() {
     t("السجل", "History"),
     t("القوالب", "Presets"),
     t("الإعدادات", "Settings"),
+    l("Repositories", "المستودعات", "Репозитории"),
+    l("Watchlist", "المتابعة", "Наблюдение"),
+    l("Accounts", "الحسابات", "Аккаунты"),
+    l("GitHub tools", "أدوات GitHub", "Инструменты GitHub"),
   ];
-  const icons = [FolderDown, Layers, Library, History, Archive, Settings];
+  const icons = [
+    FolderDown,
+    Layers,
+    Library,
+    History,
+    Archive,
+    Settings,
+    Database,
+    Bell,
+    UserRound,
+    Terminal,
+  ];
   const modes = [
     t("آخر مستقر · جميع الملفات", "Latest stable · all assets"),
     t("آخر مستقر · ملفات محددة", "Latest stable · selective"),
@@ -1009,9 +1069,12 @@ function App() {
                 "Встроенный Zip · быстро",
               ),
               "WinRAR",
-              "7-Zip",
+              "7-Zip · Zip",
+              "7z · Rust",
+              "Tar.gz · Rust",
+              "Tar.xz · Rust",
             ],
-            ["zip", "winrar", "7zip"],
+            ["zip", "winrar", "7zip", "7z", "tar.gz", "tar.xz"],
           )}
       </div>
       <div className="grid2 naming">
@@ -1061,7 +1124,7 @@ function App() {
               plan.releases[0],
             c,
           )}
-          {c.engine === "none" ? "" : ".zip"}
+          {suffix(c.engine)}
         </small>
       )}
       <div className="wrap">
@@ -1238,6 +1301,33 @@ function App() {
           );
         })}
       </div>
+      <div className="wrap">
+        {flag(
+          "html",
+          l(
+            "Offline release page",
+            "صفحة الإصدار دون إنترنت",
+            "Автономная страница",
+          ),
+        )}
+        {c.engine !== "none" &&
+          flag(
+            "eco",
+            l(
+              "Low resource compression",
+              "ضغط موفّر للموارد",
+              "Экономное сжатие",
+            ),
+          )}
+      </div>
+      {field(
+        "extensions",
+        l(
+          "Filter extensions · zip, exe, tar.gz",
+          "تصفية الامتدادات · zip, exe, tar.gz",
+          "Расширения · zip, exe, tar.gz",
+        ),
+      )}
       {rules}
     </>
   );
@@ -1327,14 +1417,15 @@ function App() {
   });
   async function batch(file: File) {
     try {
-      const text = await file.text();
-      const entries: { repo: string; profile?: string }[] = file.name.endsWith(
-        ".json",
-      )
+      if (file.size > 4 * 1024 * 1024) throw Error("4 MiB");
+      const text = (await file.text()).replace(/^\uFEFF/, "");
+      const entries: { repo: string; profile?: string }[] = file.name
+        .toLowerCase()
+        .endsWith(".json")
         ? JSON.parse(text).map((x: any) =>
             typeof x === "string" ? { repo: x } : x,
           )
-        : file.name.endsWith(".csv")
+        : file.name.toLowerCase().endsWith(".csv")
           ? Papa.parse<{ repo: string; profile: string }>(text, {
               header: true,
               skipEmptyLines: true,
@@ -1343,12 +1434,26 @@ function App() {
               .split(/\r?\n/)
               .filter(Boolean)
               .map((repo) => ({ repo }));
-      for (const e of entries) {
-        const cfg = profiles[e.profile || ""] || c;
-        const p = await invoke<Plan>("analyze", { repo: e.repo, dir: cfg.dir });
-        enqueue(select(p, cfg, rows), cfg, ar);
+      const errors: string[] = [],
+        visited = new Set<string>();
+      for (const [index, e] of entries.entries()) {
+        try {
+          const repo = e.repo.trim();
+          if (!repo) continue;
+          const key = repo + "\n" + (e.profile || "");
+          if (visited.has(key)) continue;
+          visited.add(key);
+          if (e.profile && !Object.hasOwn(profiles, e.profile))
+            throw Error("Unknown preset");
+          const cfg = e.profile ? { ...defaults, ...profiles[e.profile] } : c;
+          const p = await invoke<Plan>("analyze", { repo, dir: cfg.dir });
+          enqueue(select(p, cfg, rows), cfg, ar);
+        } catch (e) {
+          errors.push("#" + (index + 1) + " · " + String(e));
+        }
       }
       navigate(1);
+      note(errors.slice(0, 8).join(" / "));
     } catch (e) {
       note(String(e));
     }
@@ -1559,7 +1664,8 @@ function App() {
             </svg>
           </button>
         </div>
-        {nav.map((n, k) => {
+        {[0, 1, 2, 3, 6, 7, 9, 8, 4, 5].map((k) => {
+          const n = nav[k];
           const I = icons[k];
           return (
             <React.Fragment key={k}>
@@ -1611,7 +1717,7 @@ function App() {
           <Plus size={18} />
         </button>
       </div>
-      <main key={tab + focus}>
+      <main ref={mainPanel}>
         <motion.div
           key={tab}
           initial={{ opacity: 0, y: 5 }}
@@ -1656,6 +1762,8 @@ function App() {
               {msg || String(hist.error)} ×
             </button>
           )}
+          {tab === 8 && <Accounts />}
+          {tab === 9 && <Developer />}
           {tab === 0 && (
             <>
               <section className="source">
@@ -1812,6 +1920,55 @@ function App() {
                     )}{" "}
                     · {t("متاح", "free")} {bytes(plan.free)}
                   </p>
+                  <details className="tree">
+                    <summary>
+                      {l(
+                        "Output preview",
+                        "معاينة المجلدات",
+                        "Предпросмотр папок",
+                      )}{" "}
+                      · {projectName(plan.repo, c)}
+                    </summary>
+                    <pre dir="ltr">
+                      {[
+                        projectName(plan.repo, c) + "/",
+                        "  README.md · SOURCE-CLONE.md · GitHub-Repository.url · Download-Report.md",
+                        ...plan.releases
+                          .filter((r) => r.files.some((a) => a.selected))
+                          .map((r) => {
+                            const name = nameOf(plan, r, c),
+                              flat = c.flat && c.engine === "none";
+                            const docs = [
+                              "Manifest.json",
+                              "Checksums.sha256",
+                              "RELEASE-" + r.tag + ".md",
+                              ...(r.tag === "no-published-release"
+                                ? []
+                                : ["Release-Page.url"]),
+                              ...(c.html ? ["Release.html"] : []),
+                            ];
+                            return (
+                              (flat
+                                ? ""
+                                : "  " +
+                                  name +
+                                  (suffix(c.engine) || "/") +
+                                  "\n") +
+                              [
+                                ...r.files
+                                  .filter((a) => a.selected)
+                                  .map((a) => a.name),
+                                ...docs,
+                              ]
+                                .map((f) =>
+                                  flat ? "  " + name + " - " + f : "    " + f,
+                                )
+                                .join("\n")
+                            );
+                          }),
+                      ].join("\n")}
+                    </pre>
+                  </details>
                   <table>
                     <thead>
                       {table.getHeaderGroups().map((g) => (
@@ -1919,7 +2076,17 @@ function App() {
                   <footer>
                     <button
                       className="primary"
-                      disabled={!files.length || !c.dir}
+                      disabled={
+                        !files.length ||
+                        !c.dir ||
+                        size *
+                          (c.engine === "none"
+                            ? 1
+                            : c.engine === "winrar"
+                              ? 3
+                              : 2) >
+                          plan.free
+                      }
                       onClick={() => {
                         selectBatch(enqueue(plan, c, ar));
                         go(1);
@@ -1932,6 +2099,25 @@ function App() {
                 </section>
               ) : null}
             </>
+          )}
+          {tab === 1 && orphaned.length > 0 && (
+            <section>
+              <button
+                onClick={() =>
+                  set((s) => ({
+                    ...s,
+                    queue: [...s.queue, ...orphaned.map((row) => row.job)],
+                  }))
+                }
+              >
+                {l(
+                  "Recover interrupted downloads",
+                  "استعادة التنزيلات المنقطعة",
+                  "Восстановить загрузки",
+                )}{" "}
+                · {orphaned.length}
+              </button>
+            </section>
           )}
           {tab === 1 && (
             <>
@@ -2105,37 +2291,6 @@ function App() {
                   <Library size={16} />
                   {t("إعادة فهرسة مجلد مشروع", "Reindex a project folder")}
                 </button>
-                <div className="line">
-                  <strong>{t("المتابعة", "Watchlist")}</strong>
-                  <button onClick={check}>
-                    <RefreshCw size={15} />
-                    {t("فحص الآن", "Check now")}
-                  </button>
-                </div>
-                {Object.keys(watched).map((key) => (
-                  <div className="line" key={key}>
-                    {key} {updates[key]}
-                    <button
-                      onClick={() => {
-                        input(key);
-                        set({ cfg: watched[key] });
-                        show(undefined);
-                        go(0);
-                      }}
-                    >
-                      <Download size={15} />
-                    </button>
-                    <button
-                      onClick={() => {
-                        const w = { ...watched };
-                        delete w[key];
-                        set({ watched: w });
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))}
               </section>
               <input
                 placeholder={t("بحث في المكتبة", "Search library")}
@@ -2234,6 +2389,16 @@ function App() {
                   "Для новых задач. Крупные файлы с хешем можно загружать по частям без ограничения скорости.",
                 )}
               </p>
+              <SettingsFile l={l} note={note} />
+              {field(
+                "auditMinutes",
+                l(
+                  "Library check every N minutes · 0 off",
+                  "فحص المكتبة كل عدد دقائق · صفر للتعطيل",
+                  "Проверка каждые N минут · 0 выкл.",
+                ),
+                "number",
+              )}
               {options}
               {folder}
               <div className="grid2">
@@ -2284,12 +2449,71 @@ function App() {
             </section>
           )}
         </motion.div>
+        <div hidden={tab !== 6}>
+          <Repository dir={c.dir} />
+        </div>
+        <Watchlist
+          visible={tab === 7}
+          language={i.language}
+          rows={rows}
+          ready={hist.isSuccess}
+          refresh={() => void hist.refetch()}
+          edit={(repo, config) => {
+            input(repo);
+            set({ cfg: config });
+            show(undefined);
+            navigate(0);
+          }}
+        />
+        <div hidden={tab !== 2}>
+          <Integrity
+            l={l}
+            note={note}
+            visible={tab === 2}
+            rows={rows}
+            retry={retry}
+            minutes={c.auditMinutes}
+          />
+        </div>
       </main>
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  <QueryClientProvider client={qc}>
-    <App />
-  </QueryClientProvider>,
-);
+async function start() {
+  const raw = await invoke<string>("recover_queue");
+  if (raw) set(JSON.parse(raw));
+  let tail = Promise.resolve();
+  function snapshot(state: Store) {
+    const body = JSON.stringify({
+      queue: state.queue,
+      held: state.held || [],
+      halted: !!state.halted,
+    });
+    tail = tail
+      .then(() => invoke<void>("recover_queue", { body }))
+      .catch((e) => {
+        console.error(e);
+        document.title = String(e);
+        window.dispatchEvent(
+          new CustomEvent("journal-error", { detail: String(e) }),
+        );
+      });
+  }
+  store.subscribe((s, prev) => {
+    if (
+      s.queue !== prev.queue ||
+      s.held !== prev.held ||
+      s.halted !== prev.halted
+    )
+      snapshot(s);
+  });
+  if (!raw) snapshot(store.getState());
+  createRoot(document.getElementById("root")!).render(
+    <QueryClientProvider client={qc}>
+      <App />
+    </QueryClientProvider>,
+  );
+}
+start().catch((e) => {
+  document.getElementById("root")!.textContent = String(e);
+});
