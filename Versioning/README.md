@@ -24,7 +24,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Versioning\Version.ps1
 git diff -- Versioning/Manifests
 ```
 
-يشغّل [Run-Dev.cmd](../Run-Dev.cmd) التطوير افتراضيًا، ويقبل `dev` صراحةً. نفّذ `test` منفصلًا أثناء إغلاق جلسة التطوير. تتطلب الاختبارات المباشرة اتصالًا بـ GitHub.
+يشغّل [Run-Dev.cmd](../Run-Dev.cmd) التطوير افتراضيًا، ويقبل `dev` صراحةً. نفّذ `test` منفصلًا أثناء إغلاق جلسة التطوير. تتطلب الاختبارات المباشرة اتصالًا بـ GitHub. مع توافر الاعتماديات محليًا يمكن تشغيل `.\Run-Dev.cmd test-local` لفحص الواجهة واختبارات Rust المحلية دون الاختبارين اللذين يتطلبان GitHub.
 
 ```powershell
 .\Run-Dev.cmd test
