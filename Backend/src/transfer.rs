@@ -82,6 +82,14 @@ async fn segmented(
     }
     Ok(())
 }
+// Hashing and ZIP validation may read many GiB. Keep the Tokio workers available
+// for other transfers, control commands and timeout handling.
+async fn verify_file(path: &Path, asset: &Asset) -> Result<String> {
+    let path = path.to_owned();
+    let asset = asset.clone();
+    tokio::task::spawn_blocking(move || verify(&path, &asset)).await?
+}
+
 async fn transfer(
     c: &Client,
     a: &Asset,
@@ -92,8 +100,9 @@ async fn transfer(
 ) -> Result<String> {
     ensure!(!path.is_symlink(), "Unsafe target");
     if path.exists() {
-        let d = verify(path, a)?;
         let n = path.metadata()?.len();
+        emit("checking", n, n, 0, 0);
+        let d = verify_file(path, a).await?;
         emit("done", n, n, 0, 0);
         return Ok(d);
     }
@@ -146,7 +155,13 @@ async fn transfer(
                                 && valid_range(&line, pos, total - 1, total),
                             "Invalid Content-Range"
                         );
-                        if !validator.is_empty() && header(&r, "etag") != validator {
+                        // A partial response to If-Range may omit the original ETag.
+                        // Keep the prefix when the final SHA-256 can prove the result.
+                        let received = header(&r, "etag");
+                        if !validator.is_empty()
+                            && received != validator
+                            && (!received.is_empty() || a.digest.is_empty())
+                        {
                             fs::remove_file(&part)?;
                             bail!("retry changed")
                         }
@@ -214,7 +229,7 @@ async fn transfer(
             }
             let n = part.metadata()?.len();
             emit("checking", n, n, 0, 0);
-            let d = match verify(&part, a) {
+            let d = match verify_file(&part, a).await {
                 Ok(d) => d,
                 Err(e) => {
                     corrupt += 1;
@@ -296,18 +311,38 @@ async fn controlled(
     loop {
         match control().as_str() {
             "pause" => {
-                sleep(Duration::from_millis(100)).await;
+                // The writer is closed here. Capture the committed prefix, not the
+                // previous throttled progress event, before waiting for resume.
+                let part = path.with_file_name(format!(".{}.partial", a.name));
+                let saved = part.metadata().map(|m| m.len()).unwrap_or(0);
+                emit("paused", saved, a.size, 0, 0);
+                while control() == "pause" {
+                    sleep(Duration::from_millis(100)).await;
+                }
                 continue;
             }
             "cancel" => bail!("Cancelled"),
             _ => {}
         }
-        let task = transfer(c, a, path, lanes, limit, &mut emit);
+        // Dropping a spawn_blocking future does not stop the file reader. Wait
+        // for that read before allowing cleanup or a new writer on the same file.
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let checking = AtomicBool::new(false);
+        let task = transfer(c, a, path, lanes, limit, |state, n, total, rate, wait| {
+            checking.store(state == "checking", Ordering::Relaxed);
+            emit(state, n, total, rate, wait);
+        });
         tokio::pin!(task);
         loop {
             tokio::select! {
-            result=&mut task=>return result.with_context(||a.name.clone()),
-            _=sleep(Duration::from_millis(100))=>if matches!(control().as_str(),"pause"|"cancel"){break}
+                result = &mut task => return result.with_context(|| a.name.clone()),
+                _ = sleep(Duration::from_millis(100)) => {
+                    if !checking.load(Ordering::Relaxed)
+                        && matches!(control().as_str(), "pause" | "cancel")
+                    {
+                        break;
+                    }
+                }
             }
         }
     }

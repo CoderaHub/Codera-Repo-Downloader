@@ -64,6 +64,41 @@ mod tests {
         assert!(req[1].contains("range: bytes=3-"))
     }
     #[tokio::test]
+    async fn resumes_verified_range_without_repeated_etag() {
+        let req = run(
+            vec![
+                "200 OK\r\nContent-Length: 6\r\nETag: \"one\"\r\nConnection: close\r\n\r\nabc",
+                "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef",
+            ],
+            true,
+        )
+        .await;
+        assert!(req[1].contains("if-range: \"one\""));
+        assert!(req[1].contains("range: bytes=3-"));
+    }
+
+    #[tokio::test]
+    async fn changed_etag_discards_previous_prefix() {
+        let req = run(
+            vec![
+                "200 OK\r\nContent-Length: 6\r\nETag: \"one\"\r\nConnection: close\r\n\r\nabc",
+                "206 Partial Content\r\nETag: \"two\"\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef",
+                FULL,
+            ],
+            true,
+        )
+        .await;
+        assert!(!req[2].contains("range:"));
+    }
+
+    #[test]
+    fn reserves_zip64_headroom_for_deflated_inputs() {
+        assert!(needs_zip64(4_294_967_294, false));
+        assert!(needs_zip64(4_294_967_296, true));
+        assert!(!needs_zip64(1024, false));
+    }
+
+    #[tokio::test]
     async fn ignores_range_safely() {
         run(vec![DROP, FULL], true).await;
     }
