@@ -58,7 +58,7 @@ fn repository(input: &str) -> Result<String> {
 }
 fn client() -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("GitHub-Release-Archivist/0.0.1")
+        .user_agent(concat!("GitHub-Release-Archivist/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(25))
         .redirect(reqwest::redirect::Policy::custom(|a| {

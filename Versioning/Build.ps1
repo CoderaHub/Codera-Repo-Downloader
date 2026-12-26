@@ -1,6 +1,11 @@
 param([ValidateSet("Dev","Portable","Check")][string]$Mode="Check")
 $ErrorActionPreference="Stop"
-$root=$PSScriptRoot
+$root=Split-Path -Parent $PSScriptRoot
+$release=& "$PSScriptRoot\Version.ps1"
+$manifests=Join-Path $PSScriptRoot 'Manifests'
+$env:VITE_APP_VERSION=$release.Version
+$env:VITE_APP_BUILD=$release.Build
+Write-Host "$($release.Product) Build $($release.Build) - $Mode"
 $cache=$env:DEV_CACHE
 if(!$cache){$cache=$env:SHARED_DEVCACHE_ROOT}
 if(!$cache){$cache=(Get-ChildItem -LiteralPath (Split-Path (Split-Path $root)) -Directory -Filter '*DevCache'|Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'rust\cargo')}|Select-Object -First 1).FullName}
@@ -10,7 +15,7 @@ $env:CARGO_TARGET_DIR="$cache\rust\target-archivist"
 $env:npm_config_cache="$cache\node\npm-cache"
 $env:NODE_COMPILE_CACHE="$cache\node\node-compile-cache"
 $sha=[Security.Cryptography.SHA256]::Create()
-try{$key=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes("$root\package-lock.json"))).Replace("-","").Substring(0,16)}finally{$sha.Dispose()}
+try{$key=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes("$manifests\package-lock.json"))).Replace("-","").Substring(0,16)}finally{$sha.Dispose()}
 $deps="$cache\node\archivist-$key"
 $base=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 if($base.StartsWith("$root\",[StringComparison]::OrdinalIgnoreCase)){throw "TEMP must be outside the project"}
@@ -21,9 +26,16 @@ New-Item -ItemType Directory -Path $env:TEMP -Force|Out-Null
 New-Item -Type Directory -Path $work | Out-Null
 Push-Location -LiteralPath $work
 try{
- foreach($item in 'package.json','package-lock.json','index.html','vite.config.ts','tsconfig.json','src','public','src-tauri'){
- Copy-Item -LiteralPath "$root\$item" -Destination $work -Recurse
+ # Recreate the standard Tauri layout only in the isolated build session.
+ foreach($item in 'index.html','vite.config.ts','tsconfig.json','src','public'){
+  Copy-Item -LiteralPath "$root\Frontend\$item" -Destination $work -Recurse
  }
+ New-Item -Type Directory -Path "$work\src-tauri" | Out-Null
+ foreach($item in 'src','icons','capabilities','build.rs'){
+  Copy-Item -LiteralPath "$root\Backend\$item" -Destination "$work\src-tauri" -Recurse
+ }
+ Copy-Item -LiteralPath "$manifests\package.json","$manifests\package-lock.json" -Destination $work
+ Copy-Item -LiteralPath "$manifests\Cargo.toml","$manifests\Cargo.lock","$manifests\tauri.conf.json" -Destination "$work\src-tauri"
  if(!(Test-Path -LiteralPath "$deps\node_modules")){
  if(Test-Path -LiteralPath $deps){throw 'Incomplete cache, use a fresh dependency directory'}
  npm.cmd ci --prefer-offline --no-audit --no-fund
@@ -46,9 +58,9 @@ try{
  }else{
  cargo build --offline --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
  if($LASTEXITCODE){throw 'Native build failed'}
- $title=(Get-Content -Raw src-tauri/tauri.conf.json|ConvertFrom-Json).productName + " Build 26122505"
+ $title=$release.Executable
  if($title -ne [IO.Path]::GetFileName($title)){throw 'Invalid name'}
- Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\debug\github-release-archivist.exe" -Destination "$root\$title.exe"
+ Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\debug\github-release-archivist.exe" -Destination "$root\$title"
  }
  }
 }finally{

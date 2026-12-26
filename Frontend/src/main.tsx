@@ -1547,7 +1547,7 @@ function App() {
       <dialog ref={info} className="about">
         <img src="/archivist.png" width="112" alt="" />
         <h2>GitHub Release Archivist</h2>
-        <p dir="ltr">v0.0.1 Build 26122505</p>
+        <p dir="ltr">v{import.meta.env.VITE_APP_VERSION} Build {import.meta.env.VITE_APP_BUILD}</p>
         <p>
           {l(
             "Download GitHub releases, verify files and build local archives.",
@@ -1727,7 +1727,7 @@ function App() {
             <div className="landing">
               <img src="/archivist.png" alt="" draggable={false} />
               <h1 dir="ltr">
-                GitHub Release Archivist <span>v0.0.1</span>
+                GitHub Release Archivist <span>v{import.meta.env.VITE_APP_VERSION}</span>
               </h1>
               <p>
                 {l(

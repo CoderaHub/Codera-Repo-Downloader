@@ -68,7 +68,7 @@ export function TitleBar({
         </span>
         GitHub Release Archivist{" "}
         <button className="version" onClick={about}>
-          v0.0.1
+          v{import.meta.env.VITE_APP_VERSION}
         </button>
       </div>
       <GradientPicker {...gradient} />{" "}

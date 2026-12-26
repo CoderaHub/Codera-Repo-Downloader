@@ -1,8 +1,8 @@
-param([string]$AppRoot = $PSScriptRoot)
+param([string]$AppRoot = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $AppRoot).Path
 $runtime = Join-Path $root 'webview2'
-$exe = Join-Path $root 'GitHub Release Archivist v0.0.1 Build 26122505.exe'
+$exe = Join-Path $root (& "$PSScriptRoot\Version.ps1").Executable
 if (!(Test-Path -LiteralPath $runtime -PathType Container)) {throw "Missing $runtime"}
 $profile = Join-Path ([IO.Path]::GetTempPath()) ("wv-test-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $profile | Out-Null

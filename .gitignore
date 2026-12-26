@@ -1,8 +1,8 @@
 Work-Space/
 node_modules/
 dist/
-src-tauri/target/
-src-tauri/gen/
+Backend/target/
+Backend/gen/
 *.log
 .env
 GitHub Release Archivist.exe

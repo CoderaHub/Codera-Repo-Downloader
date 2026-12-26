@@ -472,7 +472,7 @@ pub async fn limits(refresh: bool) -> Result<Value, String> {
 
 fn session_client() -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("GitHub-Release-Archivist/0.0.1")
+        .user_agent(concat!("GitHub-Release-Archivist/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()?)

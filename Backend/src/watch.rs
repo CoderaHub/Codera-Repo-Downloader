@@ -141,7 +141,7 @@ async fn request(mut url: Url, method: reqwest::Method) -> Result<reqwest::Respo
             "Non-public destination"
         );
         let c = Client::builder()
-            .user_agent("GitHub-Release-Archivist/0.0.1")
+            .user_agent(concat!("GitHub-Release-Archivist/", env!("CARGO_PKG_VERSION")))
             .https_only(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
