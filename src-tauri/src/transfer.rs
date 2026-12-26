@@ -29,30 +29,15 @@ pub(super) fn rate_delay(r: &reqwest::Response) -> Option<u64> {
     });
     wait.map(|v| v.max(1))
 }
-fn response(r: &reqwest::Response) -> Result<()> {
-    let code = r.status().as_u16();
-    if matches!(code, 200 | 206) {
-        return Ok(());
-    }
-    let wait = rate_delay(r);
-    if let Some(wait) = wait {
-        bail!("wait {}", wait.max(1))
-    }
-    if matches!(code, 408 | 425 | 429 | 500..=599) {
-        bail!("retry HTTP {code}")
-    }
-    bail!("HTTP {code}")
-}
 fn valid_range(line: &str, start: u64, end: u64, total: u64) -> bool {
     line == format!("bytes {start}-{end}/{total}") && start <= end && end < total
 }
 async fn slice(c: Client, url: String, start: u64, end: u64, total: u64) -> Result<Vec<u8>> {
-    let mut r = c
-        .get(url)
+    let r = accounts::get(&c, &url)?
         .header("Range", format!("bytes={start}-{end}"))
         .send()
         .await?;
-    response(&r)?;
+    let mut r = accounts::download_response(r).await?;
     ensure!(
         r.status() == 206 && valid_range(&header(&r, "content-range"), start, end, total),
         "fallback"
@@ -78,8 +63,9 @@ async fn segmented(
     let mut tasks = tokio::task::JoinSet::new();
     let mut pending = std::collections::BTreeMap::new();
     let mut next = pos;
+    let mut window = lanes.min(2);
     while pos < a.size {
-        while next < a.size && tasks.len() + pending.len() < lanes {
+        while next < a.size && tasks.len() + pending.len() < window {
             let start = next;
             next = next.saturating_add(BLOCK).min(a.size);
             let req = slice(c.clone(), a.url.clone(), start, next - 1, a.size);
@@ -87,6 +73,7 @@ async fn segmented(
         }
         let (index, data) = tasks.join_next().await.context("Missing segment")??;
         pending.insert(index, data?);
+        window = (window + 1).min(lanes);
         while let Some(data) = pending.remove(&pos) {
             out.write_all(&data)?;
             pos += data.len() as u64;
@@ -117,6 +104,7 @@ async fn transfer(
     ));
     let mut failures = 0u32;
     let mut corrupt = 0;
+    let mut concurrency = lanes;
     let mut split = lanes > 1 && limit == 0 && a.size >= 8 * 1024 * 1024 && !a.digest.is_empty();
     loop {
         ensure!(!part.is_symlink() && !tag.is_symlink(), "Unsafe partial");
@@ -132,7 +120,7 @@ async fn transfer(
                 }
                 let mut stream = None;
                 if !split {
-                    let mut req = c.get(&a.url);
+                    let mut req = accounts::get(c, &a.url)?;
                     if pos > 0 {
                         req = req.header("Range", format!("bytes={pos}-"));
                         if !validator.is_empty() {
@@ -144,7 +132,7 @@ async fn transfer(
                         fs::remove_file(&part)?;
                         bail!("retry range")
                     }
-                    response(&r)?;
+                    let r = accounts::download_response(r).await?;
                     if r.status() == 206 {
                         let line = header(&r, "content-range");
                         total = line
@@ -220,7 +208,7 @@ async fn transfer(
                     }
                     ensure!(total == 0 || pos == total, "retry incomplete");
                 } else {
-                    segmented(c, a, &mut out, pos, lanes, &mut tick).await?
+                    segmented(c, a, &mut out, pos, concurrency, &mut tick).await?
                 }
                 out.sync_all()?;
             }
@@ -271,8 +259,9 @@ async fn transfer(
                 } else {
                     (failures + 1).min(6)
                 };
-                if failures >= 2 {
-                    split = false
+                if split {
+                    concurrency = (concurrency / 2).max(1);
+                    split = concurrency > 1 && wait.is_none();
                 }
                 let delay = wait.unwrap_or(1 << (failures - 1));
                 emit("retry", saved, total, 0, delay);
