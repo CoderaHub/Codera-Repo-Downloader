@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  BookOpen,
   Check,
   Languages,
   Info,
@@ -15,12 +16,16 @@ import {
 } from "lucide-react";
 export function TitleBar({
   gradient,
+  guide,
+  guideOpen,
 
   about,
   dark,
   toggle,
 }: {
   gradient: GradientState;
+  guide: () => void;
+  guideOpen: boolean;
 
   about: () => void;
   dark: boolean;
@@ -71,7 +76,11 @@ export function TitleBar({
           v{import.meta.env.VITE_APP_VERSION}
         </button>
       </div>
-      <GradientPicker {...gradient} />{" "}
+      <button title={l("User guide", "دليل الاستخدام", "Руководство")}
+        aria-pressed={guideOpen} onClick={guide}>
+        <BookOpen size={22} strokeWidth={2.1} />
+      </button>
+      <GradientPicker {...gradient} />
       <details ref={menu} className="languages">
         <summary title={l("Language", "اللغة", "Язык")}>
           <Languages size={21} />

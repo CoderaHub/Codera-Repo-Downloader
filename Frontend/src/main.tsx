@@ -73,7 +73,7 @@ import {
   Globe,
   RefreshCw,
 } from "lucide-react";
-import { ChartNoAxesCombined } from "lucide-react";
+import { ChartNoAxesCombined, BookOpen } from "lucide-react";
 import Papa from "papaparse";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
@@ -104,6 +104,7 @@ type Rel = {
   files: FileRow[];
 };
 const Statistics = React.lazy(() => import("./Statistics"));
+const Guide = React.lazy(() => import("./Guide"));
 type Plan = {
   latestOnly?: boolean;
   repo: string;
@@ -875,6 +876,7 @@ function App() {
     l("Accounts", "الحسابات", "Аккаунты"),
     l("GitHub tools", "أدوات GitHub", "Инструменты GitHub"),
     l("Statistics", "الإحصائيات", "Статистика"),
+    l("User guide", "دليل الاستخدام", "Руководство"),
   ];
   const icons = [
     FolderDown,
@@ -888,6 +890,7 @@ function App() {
     UserRound,
     Terminal,
     ChartNoAxesCombined,
+    BookOpen,
   ];
   const modes = [
     t("آخر مستقر · جميع الملفات", "Latest stable · all assets"),
@@ -1635,6 +1638,8 @@ function App() {
         </div>
       </dialog>
       <TitleBar
+        guide={() => navigate(11)}
+        guideOpen={tab === 11}
         about={() => info.current?.showModal()}
         gradient={gradient}
         dark={dark}
@@ -2308,9 +2313,9 @@ function App() {
               rows={rows} queue={queue} renderRow={report}
               l={l} note={note} refresh={() => hist.refetch()} />
           )}
-          {tab === 10 && (
+          {(tab === 10 || tab === 11) && (
             <React.Suspense fallback={<p role="status">{l("Loading…", "جارٍ الفتح…", "Загрузка…")}</p>}>
-              <Statistics rows={historyRows} />
+              {tab === 10 ? <Statistics rows={historyRows} /> : <Guide navigate={navigate} labels={nav} />}
             </React.Suspense>
           )}
           {tab === 4 && (
