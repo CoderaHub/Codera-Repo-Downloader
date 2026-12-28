@@ -1006,36 +1006,11 @@ fn shutdown_after_queue() -> Result<(), String> {
 }
 #[tauri::command]
 async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
-    (||->Result<usize>{
- let mut count=0;
- let prev=history(app.clone()).map_err(anyhow::Error::msg)?;
- for f in fs::read_dir(&root)?{
- let f=f?;let path=f.path();
- if prev.iter().any(|h|h["result"]["path"].as_str()==path.to_str()){continue}
- let mut inventory_cache=None;
- let data=if f.file_type()?.is_file()&&[".tar.xz",".tar.gz",".7z"].iter().any(|ext|path.to_string_lossy().ends_with(ext)){
- let (files,text)=archives::read(&path)?;inventory_cache=Some(files);text
- }else if f.file_type()?.is_dir()&&path.join("Manifest.json").is_file(){
- fs::read_to_string(path.join("Manifest.json"))?
- }else if f.file_type()?.is_file()&&path.extension().is_some_and(|e|e=="zip"){
- let Ok(mut z)=zip::ZipArchive::new(fs::File::open(&path)?)else{continue};
- let Some(name)=z.file_names().find(|n|*n=="Manifest.json"||n.ends_with("/Manifest.json")).map(str::to_owned)else{continue};
- let mut text=String::new();z.by_name(&name)?.take(8*1024*1024).read_to_string(&mut text)?;text
- }else{continue};
- let Ok(meta)=serde_json::from_str::<Value>(&data)else{continue};
- let Some(mut job)=meta.get("job").cloned()else{continue};
- let map=if let Some(map)=inventory_cache{map}else if path.is_dir(){inventory(&path)?}else{audit_zip(&path)?};
- ensure!(meta["hashes"].as_object().context("No hashes")?.iter().all(|(k,d)|map.get(k).is_some_and(|v|d==v)),"Hash mismatch: {}",path.display());
- let id=uuid::Uuid::new_v4().to_string();
- job["id"]=json!(id);job["batch"]=json!(uuid::Uuid::new_v4().to_string());job["dir"]=json!(root);
- let parsed:Job=serde_json::from_value(job.clone())?;repository(&parsed.repo)?;
- save(&app,&id,&json!({"job":job,"root":root,"state":"done","result":{"path":path,"hashes":map,"bytes":meta["bytes"],"count":meta["count"]},"time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()}))?;
- count+=1;
- }Ok(count)
- })().map_err(|e|e.to_string())
+    catalog::reindex(app, root).await
 }
 
 mod accounts;
+mod catalog;
 mod archives;
 mod packing;
 mod cli;
@@ -1096,6 +1071,7 @@ fn main() {
         })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            catalog::catalog_change,
             accounts::account,
             accounts::limits,
             accounts::oauth,

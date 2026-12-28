@@ -33,7 +33,7 @@ pub async fn audit_library(app: tauri::AppHandle) -> Result<Value, String> {
         let rows = history(app.clone())?;
         let mut failures = BTreeMap::new();
         let mut checked = 0;
-        for row in rows.iter().filter(|r| r["state"] == "done") {
+        for row in rows.iter().filter(|r| r["state"] == "done" && r["hiddenLibrary"] != true) {
             let id = s(&row["job"], "id");
             let _guard = removal::Guard::acquire(&app, &id).map_err(|e| e.to_string())?;
             if let Err(e) = verify_row(row) {
@@ -75,13 +75,23 @@ fn page(rows: &[Value]) -> String {
     html
 }
 #[tauri::command]
-pub async fn report(app: tauri::AppHandle, dir: String) -> Result<String, String> {
+pub async fn report(app: tauri::AppHandle, dir: String, repo: Option<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<String> {
         let rows: Vec<_> = history(app)
             .map_err(anyhow::Error::msg)?
             .into_iter()
-            .filter(|r| r["state"] == "done")
+            .filter(|r| r["state"] == "done" && r["hiddenLibrary"] != true)
+            .filter(|r| repo.as_ref().is_none_or(|p| r["job"]["repo"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(p))))
+            .map(|mut r| {
+                if let Some(fields) = r.as_object_mut() {
+                    for field in ["hiddenHistory", "historyBatch", "hiddenLibrary", "libraryBatch"] {
+                        fields.remove(field);
+                    }
+                }
+                r
+            })
             .collect();
+        ensure!(!rows.is_empty(), "No matching archives");
         let folder = new_dir(Path::new(&dir), "Archive inventory")?;
         put(folder.join("index.html"), &page(&rows))?;
         put(
