@@ -1,169 +1,72 @@
+![GitHub Release Archivist — Download releases. Verify files. Keep a local archive.](Frontend/cover.png)
+
 # GitHub Release Archivist
 
-للتطوير شغّل [Run-Dev.cmd](Run-Dev.cmd) مباشرة. تجد رقم الإصدار والبناء في [Version.json](Versioning/Version.json)، وتاريخ الإصدارات والميزات الأربعين في [سجل التغييرات](Versioning/Changelog.md).
+**Windows desktop application** · v0.0.2 · Build 26122801 · English, Arabic and Russian
 
-لربط حساب GitHub افتح [دليل إعداد OAuth](OAuth-Configuration.md) وراجع [سياسة الأمان والإبلاغ عن الثغرات](SECURITY.md). يستخدم التطبيق تسجيل **CoderaHub Release Archivist** ومعرّفه العام `Ov23lik3vMPI99nWvsDM` تلقائيًا.
+[Get started](#get-started) · [Build from source](#build-from-source) · [Account setup](OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](README.ar.md)
 
-## دليل الاستخدام والإحصائيات
+Keep the releases you depend on, even when a project ships hundreds of files. GitHub Release Archivist turns a repository link into a local collection of selected binaries, source snapshots, release notes and verification reports.
 
-- افتح أيقونة الكتاب بجوار الألوان للانتقال إلى الخريطة. ابحث باسم الوظيفة أو بكلمة من وصفها، ثم اختر «فتح القسم».
-- تجمع المكتبة إصدارات المستودع في بطاقة واحدة. افتحها لمراجعة المجلدات ونتائج التحقق أو تصدير تقرير لهذا المشروع. استورد مجلد المشروع لإعادة فهرسة الأرشيفات المدعومة ذات بيانات التحقق.
-- تنظيف المكتبة والسجل عمليتان مستقلتان. الإزالة بعد التأكيد تخفي التسجيل محليًا وتحتفظ بإمكانية التراجع. لا تمحو الملفات ولا تُعدّ مسحًا آمنًا للبيانات. حذف الملفات من القرص إجراء منفصل من قائمة الانتظار.
-- تعرض الإحصائيات السجل المرئي حسب المشروع وتاريخ البدء المحلي. الأحجام للملفات المكتملة قبل الضغط، وتحسب العمليات المتكررة كل مرة.
-- في وضع التطوير تكون الأولوية للمنفذ 1420. إذا كان مشغولًا يختار المشغّل منفذًا محليًا بديلًا واسم ملف تشغيل منفصلًا. لكل منفذ تفضيلات WebView محلية خاصة به.
+## Get started
 
-## أقسام المشروع
+1. Open **New download** and paste a GitHub repository, release page or public release file URL.
+2. Pick a destination and a download profile. Choose the latest stable version, a specific tag or a range of releases.
+3. Select the platforms and file types you need. Set separate rules for stable versions and pre-releases.
+4. Select **Analyze**. Review the matching files, available space and known sizes. Source archives may have an unknown size until transfer begins.
+5. Start the download. Open **Queue** to follow each project and **Library** to inspect the completed archives.
 
-- تضم [الواجهة](Frontend) ملفات React وTypeScript والتصميم والموارد.
-- تضم [النواة](Backend) محرك Rust وتكامل Tauri وصلاحيات النوافذ والأيقونات.
-- تجمع [إدارة الإصدار](Versioning/README.md) ملفات الحزم والقفل وسكربتات البناء و[دليل التحقق](Versioning/Verification.ar.md).
-- يبقى محرك `webview2` المحلي بجانب المشغّل عند توفره، ويُستثنى من Git وفق [تعليمات التوزيع](AGENTS.md).
+**Example** · Keep Windows builds and source code for stable releases, but only source snapshots for pre-releases. Enable a separate folder per version to keep the release link and notes alongside its files.
 
-## نظرة عامة
+## Inside the workspace
 
-تطبيق ويندوز لأرشفة مستودعات GitHub وإصداراتها وفق صلاحيات الحساب. يعمل محرك التنزيل والتوثيق والفهرسة والضغط بلغة Rust. تستخدم الواجهة Tauri 2 وReact 19 وTypeScript وVite وTailwind وRadix وMotion وLucide وZustand وTanStack Query وTable وi18next. يعتمد التخزين على SQLite وتخزين WebView2 المحلي.
+![The in-app guide connects eleven tools in the Windows workspace](Frontend/guide.png)
 
-## الصفحة الرئيسية وخيارات الإصدار
+| Area | What you can do |
+|:---:|:---:|
+| Queue | Run projects in parallel or in sequence. Pause and resume individual jobs, review transfer speed and retry interrupted downloads. |
+| Library | Browse one entry per project, inspect versions, audit archives, restore an index from disk and export a project report. |
+| History | Review earlier operations, clear records with confirmation and undo the change without deleting the files. |
+| Statistics | Filter transfer volume, activity and outcomes by project and time period. |
+| User guide | Open the book icon beside Information, search topics and jump directly to a tool. |
 
-تفتح الصفحة الرئيسية مع بدء التشغيل. زر المنزل بجوار القائمة يعيدك إليها، والإعدادات في الشريط الجانبي. اختر «تنزيل جديد» ثم قالب «كل الإصدارات · ملفات محددة». فعّل المستقرة والتجريبية معًا أو إحداهما. داخل كل مجموعة حدّد المنصات بشكل مستقل، وأضف المصدر أو ألغِه. مثال عملي هو Windows والمصدر للمستقرة، والمصدر فقط للتجريبية. يظهر عدد الملفات المحددة في كل مجموعة بعد التحليل. راجع التحميلات يدويًا إذا كانت أسماء الملفات غامضة أو استخدمت تعبيرًا منتظمًا يتجاوز قواعد المنصات.
+## Archive and verify
 
-يُفعّل مجلد مستقل لكل إصدار افتراضيًا. عند تعطيله مع الضغط يظهر محتوى كل إصدار مباشرة داخل أرشيفه. دون ضغط تُضاف بادئة باسم الإصدار إلى الملفات في مجلد المشروع. يتحقق البرنامج من بصمات الملفات الخاصة بالإصدار قبل حذفها ولا يحذف المجلد المشترك. لكل إصدار منشور ملف توثيق واختصار لصفحته. تبقى معلومات الاستنساخ ورابط المستودع والتقارير في جذر المشروع، ويُضاف رابط الموقع الرسمي عند توفره.
+Keep folders uncompressed or package them using an available archive engine. The application avoids redundant compression for common packaged formats. It calculates SHA-256 checksums and can audit stored files against recorded values. A local checksum detects changes since archiving. Verify publisher signatures separately before running downloaded software.
 
-## استكمال التنزيل عند الانقطاع
+For repository backups, select a branch or commit and the paths you want to preserve. Optional Git mirrors require Git for Windows. Use the watchlist to check for new releases while the application is running.
 
-يحتفظ التطبيق بالتنزيل الجزئي. عند عودة الاتصال يعيد المحاولة تلقائيًا. يعتمد إكمال الملف من موضعه على دعم الخادم لطلبات النطاق وإمكانية التحقق من هوية الملف. إذا لم يدعم الخادم الاستكمال أو تغيّر الملف، قد يبدأ التنزيل من جديد لحماية النتيجة. اترك الملف الجزئي في مكانه. بعد فتح التطبيق تعود المهام النشطة إلى الطابور وتبقى المهام الموقوفة يدويًا بانتظار «استئناف». إذا انقطع الضغط قبل النشر، يعيد التطبيق بناء الأرشيف من المدخلات المحفوظة. إذا نُشر الأرشيف، يتحقق من بصماته قبل تنظيف المدخلات المتبقية.
+## Accounts and request limits
 
-عند بلوغ حد طلبات GitHub يظهر وقت تجدد الحصة في التحليل اليدوي. لتنزيل ملف عام محدد، الصق في «تنزيل جديد» رابطًا دائمًا من نوع `https://github.com/owner/repo/releases/download/tag/file.zip`. يختار هذا المسار الملف المباشر ويستخدم الحجم والبصمة المحلية، ولا يجلب وصف الإصدار أو بصمة الناشر من واجهة GitHub البرمجية. لا تستخدم رابط التحويل المؤقت أو رابطًا يحتوي بيانات اعتماد.
+Public downloads work without signing in. For private repositories, open **Accounts**, request a device code and enter it directly on [GitHub](https://github.com/login/device). Review the requested permissions before authorizing. The desktop client uses the **CoderaHub Release Archivist** registration with public client ID `Ov23lik3vMPI99nWvsDM`.
 
-## أرشفة المستودعات
+Windows protects stored credentials with DPAPI. The app supports multiple accounts, personal access tokens and automatic renewal of eligible OAuth sessions. See [OAuth configuration](OAuth-Configuration.md) for fork registration and [Security](SECURITY.md) for revocation and reporting.
 
-من «المستودعات» ألصق اسمًا مثل `octocat/Hello-World` أو رابط مستودع. لأرشفة أكثر من مشروع اختر «المستخدمون والمؤسسات»، وأدخل أسماء الحسابات مفصولة بفاصلة إنجليزية، ثم اعرض القائمة. يمكنك تصفيتها وتحديد الظاهر فقط أو اختيار المستودعات يدويًا. تظهر المشاريع التي يسمح الحساب بقراءتها، وتُنفّذ عمليات النسخ بالتتابع مع عرض النتيجة لكل مستودع. اختر وجهة خارج مجلد التطبيق.
+Release previews reuse recent metadata for up to a minute within the same account and scope. If a quota runs out, the preview shows when to retry. Background requests can wait for the reset.
 
-تعمل الخيارات التالية معًا أو كل واحد على حدة.
+## Build from source
 
-- **سجل Git بالكامل** يتطلب وجود Git for Windows. يشغّل Rust في الخلفية `git clone --mirror` لإنشاء مستودع Git مجرد داخل `Repository.git` يشمل تاريخ المراجع التي يتيحها الخادم وفروعها ووسومها. عند تكرار العملية في الوجهة نفسها يستخدم `git fetch` لاستقبال التغييرات. لا يُنشئ هذا النمط شجرة عمل قابلة للتحرير، ولا يجلب تلقائيًا محتوى مستودعات الوحدات الفرعية أو ملفات Git LFS الأصلية. لاستعادة شجرة عمل استخدم `git clone` من النسخة المحلية إلى مجلد جديد. احتفظ بالمرآة ومعلومات التحقق المجاورة معًا. إذا عدّلت إعدادات المرآة، اختر وجهة جديدة.
-- **نسخة من الكود المصدري** تعمل عبر GitHub API دون تثبيت Git. اختر فرعًا أو وسمًا من القائمة أو أدخل معرّف Commit. الفرع الافتراضي هو الاختيار عند ترك الحقل فارغًا. اترك المسارات فارغة لاستلام ملف `Source.zip`، أو اكتب مسار ملف أو مجلد أو نمطًا في كل سطر. يحفظ التطبيق الملفات العادية المحددة تحت `Files` ويتحقق من معرّف Git لكل ملف. يعيد استخدام الملفات السليمة محليًا عند تكرار الاختيار، ويكتب بيانات النسخة وبصماتها في `source.json`. تُستبعد الروابط الرمزية والوحدات الفرعية من التنزيل الانتقائي. قد تفشل أسماء الملفات غير المتوافقة مع Windows أو المتعارضة بسبب حالة الأحرف.
-- **الصفحات دون اتصال** افتح `index.html` داخل مجلد `Pages - …` لقراءة وصف المستودع وملف التعريف، ثم اتبع الرابط إلى `releases.html` وملاحظات كل إصدار منشور. يُنشئ البرنامج صفحات محلية من بيانات GitHub بصيغة نصية آمنة، مع رابط المصدر ووقت الحفظ وبصمات `pages.json`. يظل شكل موقع GitHub الحي وصوره البعيدة وسكربتاته خارج النسخة المحلية. تفتح روابط الأصول الأصلية عبر الإنترنت. استخدم «تنزيل جديد» لتنزيل الملفات نفسها أو لإرفاق صفحة `Release.html` مع كل إصدار.
-
-مثال لمسارات انتقائية في مستودع يحتوي على هذه الملفات والمجلدات، مع مراعاة حالة الأحرف.
-
-```text
-README.md
-src/
-docs/*.md
-```
-
-## الحسابات وحدود الاتصال
-
-يمكن قراءة المحتوى العام دون تسجيل الدخول. للوصول إلى مستودعات خاصة، استخدم «الحسابات» وأضف حسابًا لديه الصلاحيات اللازمة. يدعم التطبيق رمز وصول شخصيًا أو تسجيل الدخول عبر OAuth مباشرةً باستخدام Device Flow. لا يحتاج المستخدم العادي إلى إدخال معرّف العميل. أدخل رمز الجهاز في صفحة GitHub وراجع الصلاحيات قبل الموافقة. يطلب خيار الوصول الخاص نطاق `repo` الواسع، لذلك اختر رمزًا محدود الصلاحيات عند الحاجة إلى القراءة فقط.
-
-تُحفظ بيانات الاعتماد في Windows Credential Manager. اختر الحساب النشط قبل بدء المهمة. عند غياب حساب محدد يمكن استخدام متغير البيئة `GITHUB_TOKEN`. إزالة بيانات الاعتماد المحلية لا تلغي الرمز على خوادم GitHub. راجع لوحة الحصة لمعرفة الطلبات المتاحة وموعد تجددها. يفصل التطبيق بين استنفاد الحصة والحدود الثانوية ورفض الصلاحيات. قد يُؤجَّل الطلب وفق تعليمات GitHub ثم يُعاد تلقائيًا. إذا مُنع الوصول، راجع الحساب وصلاحيات المستودع.
-
-## متابعة التحديثات
-
-- من «المتابعة» اضبط الفحص اليدوي أو الفترة الافتراضية أو جدولًا يوميًا أو أسبوعيًا أو شهريًا. يعمل الفحص ما دام التطبيق مفتوحًا، ويستدرك المواعيد الفائتة عند تشغيله. قد تحجب إعدادات Windows إشعارات التحديث.
-- راجع آخر إصدار محفوظ والمتاح وإصدارات المقارنة. يعرض سجل التعديلات عناوين ما يصل إلى ألف Commit عند توفر بيانات المقارنة. يمكن تجاهل إصدار دون إلغاء المتابعة أو تشغيل التنزيل التلقائي باستخدام إعدادات كل مشروع. يصدّر زر `CSV` حالة المتابعة.
-- يحدد خيار الاحتفاظ عدد الإصدارات التي ترغب في إبقائها. راجع قائمة النسخ المقترحة للحذف قبل التأكيد. الحذف نهائي، ويظل فحص سلامة المحتوى شرطًا للحذف.
-- لموقع خارجي استخدم رابط `HTTPS` عامًا مباشرًا يوفّر `ETag` أو `Last-Modified`، أو صفحة ثابتة ومرشّحًا بتعبير منتظم يختار أول رابط يطابق مساره النمط. يحتاج الموقع إلى دعم طلبات `HEAD`. لا يدعم هذا الوضع صفحات تسجيل الدخول أو الروابط التي تُنشئها JavaScript. الحد الأقصى لصفحة البحث 4 MiB ولملف التنزيل 2 GiB. يمكن التحقق من بصمة `SHA-256` للأرشيف قبل استخراج ملف واحد من `Zip` أو `tar.gz` بالاسم. لا يُشغّل التطبيق الملفات المستخرجة.
-
-## تنظيم الأرشيف واستعادته
-
-- راجع معاينة المجلدات والمساحة المقدّرة قبل بدء التنزيل. قد تكون بعض الأحجام مجهولة، وقد يتغير المتاح بين التحليل والكتابة. تحقّق من توفر مساحة إضافية للأصول المؤقتة وملف الضغط.
-- يدعم محرك Rust المجلدات بلا ضغط وصيغ `Zip` و`7z` و`tar.gz` و`tar.xz` دون الحاجة إلى برامج خارجية. يبقى تشغيل WinRAR أو 7-Zip لإنشاء ملفات Zip خيارًا مستقلًا. يخفّض وضع توفير الموارد مستوى الضغط وعدد عمليات الضغط المتزامنة، وقد يزداد حجم الناتج.
-- تحفظ قائمة تنزيل الإصدارات في SQLite. بعد انقطاع غير متوقع راجع «قائمة الانتظار» وخيار «استعادة التنزيلات المنقطعة» للمهام التي لها سجل وأصبحت خارج الطابور. استئناف البيانات الجزئية يعتمد على دعم الخادم والقدرة على التحقق منها. لا يشمل طابور الإصدارات عمليات نسخ Git أو متابعة مواقع الويب الخارجية.
-- في «المكتبة» يعرض قسم الملفات المتطابقة مسارات الأصول ذات البصمة المتساوية، ويترك النسخ على القرص. استخدم «فحص المكتبة» للتحقق من السجلات المكتملة أو اضبط فترة الفحص من الإعدادات. يعيد «إصلاح في نسخة جديدة» تنزيل الإصدار في موضع منفصل مع إبقاء الملف التالف للمراجعة.
-- ينتج «تصدير تقرير» صفحة محلية للبحث في الإصدارات والمسارات والبصمات وملف `Manifest.json` للبيانات. يختلف هذا التقرير عن بيانات كل إصدار المخصصة لإعادة الفهرسة. راجع المسارات وأسماء المستودعات الخاصة قبل مشاركة الملفات.
-- من «الإعدادات والقوالب» صدّر `Archivist-settings.json` أو استورد إعدادات وقوالب محفوظة ثم أكّد الاستبدال. يحتفظ الاستيراد بالوجهة الحالية والطابور والحسابات، وتُطبّق اللغة والألوان بعد إعادة التشغيل.
-
-## أدوات GitHub الاختيارية
-
-يعتمد قسم «أدوات GitHub» على تثبيت GitHub CLI في موضعه المعتاد وتوفر حساب مناسب. تستدعي الواجهة في الخلفية عمليات محددة لعرض بيانات المستودع وفروعه ومشكلاته وطلبات الدمج وتشغيلات Actions والإضافات المثبتة. تتطلب عمليات إنشاء فرع أو مشكلة أو طلب دمج، وتغيير حالة مشكلة أو طلب دمج، وإعادة تشغيل مهمة أو إلغائها مراجعة الحساب والهدف والبيانات ثم تأكيد الطلب خلال دقيقتين. تُنفَّذ هذه التغييرات على GitHub فعليًا. تحقق من الحالة البعيدة قبل تكرار أي عملية انقطعت أثناء الإرسال.
-
-## البناء خارج شجرة المشروع
-
-شغّل `Run-Dev.cmd dev` للتطوير أو `Run-Dev.cmd test` للفحص المباشر. يستخدم المشغّل DEV_CACHE أو SHARED_DEVCACHE_ROOT أو يكتشف المجلد المشترك بجوار المجلد الأب. تُحفظ حزم Node حسب بصمة ملف القفل في مجلد التقنية المشترك، ويُستخدم هدف Cargo منفصل. ينشئ البناء نسخة عمل مؤقتة خارج المشروع وينظفها عند الانتهاء. أعد تشغيل جلسة التطوير لالتقاط تعديلات المصدر بعد تشغيلها.
-
-## التشغيل
-
-- افتح `GitHub Release Archivist v0.0.2 Build 26122801.exe` عند توفره أو استخدم `Run-Dev.cmd` لتشغيل المصدر. يستخدم البرنامج محرك WebView2 المحمول أو المثبت. تحفظ الواجهة تفضيلاتها وطابورها على الجهاز، وتحفظ قاعدة البيانات في بيانات التطبيق المحلية ضمن `io.github.coderahub.archivist`.
-- الصق رابط المستودع أو صفحة الإصدارات، ثم اختر مجلدًا موجودًا واضغط «تحليل». يمكن أن يحدّ GitHub من الطلبات. يقبل الاتصال بواجهة البيانات متغير البيئة `GITHUB_TOKEN` اختياريًا.
-- اختر أحد القوالب الستة وراجع الأسهم بجوار الإصدارات. صف الإصدار يحدد جميع ملفاته عند تفعيل مربعه. تعديل القواعد يعيد الاختيار التلقائي، لذلك أجرِ التعديلات اليدوية في النهاية.
-- يعتمد آخر مستقر على تاريخ النشر. عند غياب الإصدارات تُستخدم لقطة الفرع الافتراضي. إذا وجدت إصدارات تجريبية فقط فاختر نطاق جميع الإصدارات لمراجعتها.
-- في القوالب الانتقائية، يُطبّق تصنيف تقريبي على الأسماء. يتقدم تعبير التضمين على قواعد الملفات، وللاستبعاد الأولوية. راجع غير المصنف يدويًا. لا تُشغَّل الملفات. يسجل تنزيل الإصدار أمر الاستنساخ في التوثيق، بينما ينفّذ قسم «المستودعات» الاستنساخ عند تحديد سجل Git.
-- يحفظ كل تشغيل مجلد مشروع جديدًا مع لاحقة عند التعارض. يمكن الضغط داخليًا أو عبر WinRAR أو 7-Zip من Program Files. المحرك المدمج هو الافتراضي. تُقارن بصمات ملفات الأرشيف قبل تنظيف مجلد الإصدار. قد تبقى ملفات جزئية عند الفشل لإعادة المحاولة.
-- اترك التوثيق مفعّلًا لإعادة الفهرسة. اختر مجلد المشروع الذي يضم أرشيفات الإصدارات. تقارن المراجعة بالسجل المحلي. استيراد فهرس قديم يثق ببيانات البيان المضمّن فيه، لذلك اقتصر على أرشيفاتك.
-- يمكن ضبط المتابعة أثناء فتح التطبيق. حدّد خيار التنزيل التلقائي قبل إضافة المشروع إلى المتابعة. الفحص الدوري يبدأ من خمس دقائق. إيقاف التشغيل اختياري لجلسة واحدة، احفظ عملك أولًا.
-- إذا فشل ملف في إصدار واحد فراجع السجل. «استئناف» يعيد استخدام مجلد العملية، و«نسخة جديدة» يعيد بناء الإصدار بالكامل في مجلد مستقل. لا يكتب التطبيق فوق الأرشيف القديم.
-
-## التنزيل والاستعادة في v0.0.2
-
-اضغط رقم الإصدار في شريط العنوان لعرض رقم البناء في نافذة المعلومات. افتح الإعدادات من الشريط الجانبي لتحديد إعدادات المهام الجديدة.
-
-- لتنزيل Linux مع المصدر فقط، اختر «آخر مستقر · ملفات محددة» أو «كل الإصدارات · ملفات محددة»، ثم Linux في مجموعة «المنصة مع المصدر». يشمل الاختصار المعماريات المختلفة. افتح صف الإصدار لمراجعة الملفات، خصوصًا عند غموض اسم المنصة. يمكنك إدخال رابط `/releases/tag/…` لحصر التحليل في وسم بعينه. للإصدارات التجريبية استخدم نطاقًا يشملها.
-- يبدأ التثبيت الجديد بثلاثة ملفات متزامنة وأربعة اتصالات للإصدار. يمكن رفع كل حد إلى ستة. عند ضبط السرعة على صفر يمكن تقسيم الملفات التي تبدأ من 8 MiB وتحمل بصمة منشورة إلى نطاقات بطول 2 MiB. قد يقتصر الملف على اتصال واحد إذا استُخدمت الاتصالات الأخرى أو تعذر التقسيم. حد السرعة غير الصفري يُقسّم بين خانات التنزيل وقد يقل المعدل الفعلي عنه.
-- تعرض القائمة البايتات المحفوظة والسرعة على فترات قصيرة. تعني الشرطة أن الحجم أو زمن الانتهاء لم يتضح بعد. ملفات المصدر قد لا تعلن حجمها حتى اكتمال التنزيل. وقت التحقق والضغط خارج التقدير.
-- عند تعطل القراءة لمدة 25 ثانية أو انقطاع الاتصال يحاول المحرك مجددًا مع زيادة الانتظار تدريجيًا حتى 32 ثانية، وقد يطلب الخادم انتظارًا أطول. يمكن إيقاف الانتظار. عند الاستئناف تُستخدم الأجزاء المتصلة إذا توفرت بصمة منشورة أو معرّف قوي من الخادم. عند تجاهل النطاق يبدأ الملف من الصفر. عند فشل سلامة المحتوى ثلاث مرات تتوقف المهمة للمراجعة.
-- يوقف «إيقاف مؤقت» الطابور. يترك «إيقاف» المهمة في السجل للاستئناف. تزيل «إزالة من القائمة فقط» السجل وتترك الملفات على القرص، وستفقد وسيلة الاستئناف من ذلك السجل. يحذف الخيار الآخر ناتج الإصدار نهائيًا بعد التأكيد. يحتفظ التطبيق بمجلد المشروع المشترك والإصدارات الأخرى، ويرفض حذف الأرشيف المتغيّر أو المجلد المحتوي على ملفات غير متوقعة. انتظر اكتمال إنهاء الأرشيف قبل حذفه.
-- لفحص سلامة الإصدار افتح المكتبة ثم «تحقق». يتيح «تفاصيل التحقق» مراجعة البصمات المحلية. يستخدم WinRAR صيغة Zip والمستوى الأعلى، ويقارن التطبيق محتوى الأرشيف بالملفات قبل تنظيف النسخ الأصلية. للحصول على المجلد المفتوح اختر «مجلد فقط».
-
-## تشغيل النسخة المحمولة دون تثبيت WebView2
-
-انسخ الملف `GitHub Release Archivist v0.0.2 Build 26122801.exe` ومجلد `webview2` بكامل محتوياته معًا إلى مجلد على قرص محلي في جهاز Windows x64. شغّل الملف مباشرة. لا يحتاج بدء الواجهة إلى اتصال بالإنترنت. تتطلب عمليات GitHub اتصالًا، وتظل بيانات المكتبة والتفضيلات في حساب المستخدم.
-
-```text
-GitHub Release Archivist v0.0.2 Build 26122801.exe
-webview2/
-    msedgewebview2.exe
-    msedge.dll
-    icudtl.dat
-    ...
-```
-
-- يحترم التطبيق المسار الصريح في `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` إن كان مضبوطًا. وإلا يفحص المجلد المجاور ثم `%LOCALAPPDATA%\Programs\github-release-archivist-webview2` ثم يترك اكتشاف Evergreen لمحمل Microsoft. يدعم أيضًا مجلد إصدار فرعي. انسخ المحرك كاملًا من مصدر موثوق فقط.
-- يستثني Git المحرك والملف التنفيذي. لإعادة التجهيز استخدم [Microsoft Fixed Version x64](https://developer.microsoft.com/microsoft-edge/webview2/). استخرج ملف CAB بواسطة `expand.exe` وضع محتويات مجلد الإصدار داخل `webview2`. هذه النسخة لا تحدّث نفسها. راجع تحديثات Microsoft دوريًا واستبدل المجلد كاملًا بعد إغلاق التطبيق.
-- على Windows 10 قد تحتاج إلى منح حاويات التطبيقات صلاحية القراءة والتنفيذ على مجلد المحرك بعد نقله. اتبع [تعليمات Microsoft للنسخة الثابتة](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution#details-about-the-fixed-version-runtime-distribution-mode). من داخل مجلد البرنامج استخدم الأوامر التالية عند الحاجة فقط وعلى مجلد المحرك وحده.
+Use Windows with Git, Node.js and npm, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, a Windows SDK and WebView2. Prepare a shared development cache with a populated `rust\cargo` directory. The launcher uses Cargo in offline mode.
 
 ```powershell
-icacls.exe .\webview2 /grant '*S-1-15-2-2:(OI)(CI)(RX)'
-icacls.exe .\webview2 /grant '*S-1-15-2-1:(OI)(CI)(RX)'
-```
-
-للتحقق، أغلق البرنامج ثم شغّل `.\Versioning\Test-Portable.ps1` من PowerShell في مجلد قابل للكتابة. يفتح الاختبار نافذة مخفية ويتحقق من تحميل الواجهة وظهور عملية محرك من المجلد المحمول، ويستخدم بيانات اختبار مؤقتة معزولة.
-
-
-## التحميل الجماعي
-
-استورد ملفًا نصيًا برابط في كل سطر، أو ملف CSV برأسي الأعمدة `repo,profile`، أو مصفوفة JSON. اسم القالب اختياري. يبدأ الطابور فور تأكيد الاستيراد.
-
-```json
-[{"repo":"owner/repository","profile":"Windows"}]
-```
-
-## سطر الأوامر
-
-تشترك الأتمتة والواجهة في نواة Rust. هذه أمثلة لنسخة تنفيذية جاهزة. يمرَّر اسم المشروع ووجهة حفظ موجودة بمسار مطلق بعد النمط، وتعود العملية برمز خروج صفر عند النجاح. من PowerShell يمكن انتظار انتهاء تطبيق النوافذ باستخدام `Start-Process` مع `-Wait`.
-
-```powershell
-$app = '.\GitHub Release Archivist v0.0.2 Build 26122801.exe'
-$task = Start-Process -FilePath $app -ArgumentList '--archive-source octocat/Hello-World "D:\Archives"' -Wait -PassThru
-$task.ExitCode
-```
-
-- لاختيار المصدر فقط استخدم `--archive-source`، وللمرفقات `--archive-latest`، ولجميع الإصدارات بما فيها التجريبية `--archive-all`. أضف `--source` لضم المصدر إلى المرفقات أو `--pre` لتضمين التجريبية، و`--last=3` لحصر العدد أو `--tag=v1.0.0` لتحديد وسم بعينه.
-- لتصفية المرفقات يمكن إضافة `--pattern=\.zip$` وهو تعبير منتظم لا يميز حالة الأحرف. تتحكم الخيارات `--format=none` و`--format=zip` و`--format=7z` و`--format=tar.gz` و`--format=tar.xz` بطريقة الحفظ. يخفض `--eco` جهد الضغط، ويتخطى `--skip-existing` الإصدار عند تطابق سجل المهمة ونجاح التحقق من الناتج.
-- لأرشفة المرآة والصفحات استخدم `--backup` لمستودع أو `--backup-owner` لمستخدم أو مؤسسة. يمكن إلحاق مرجع ثم مسارات اختيارية بعد مجلد الحفظ. المثال `--backup octocat/Hello-World "D:\Archives" master README` يضم الملف المحدد، واستبدال `README` بنقطة يضم لقطة المصدر كاملة. استخدم الواجهة لمراجعة قائمة مشاريع الحساب قبل التنزيل عند الحاجة.
-
-## التطوير والاختبار
-
-اضبط متغير `DEV_CACHE` إلى جذر الذاكرة المشتركة إن لم يكن في المسار النسبي الذي يستخدمه المشغّل. يتطلب التطوير أدوات Node وRust وبناء Windows. يُستخدم Git for Windows في فحص الاستنساخ المباشر.
-
-```powershell
+git clone https://github.com/Abdulrahman3M/GitHub-Release-Archivist.git
+Set-Location GitHub-Release-Archivist
+$env:DEV_CACHE = Read-Host "Shared development cache path"
 .\Run-Dev.cmd dev
-.\Run-Dev.cmd test
 ```
 
-شغّل الأمرين منفصلين وأغلق جلسة التطوير قبل تشغيل الفحص. يتوفر أيضًا `Run-Dev.cmd test-local` عند غياب الاتصال أو نفاد حصة الطلبات. يتصل بعض الاختبارات بمستودعات عامة على GitHub، وقد تؤثر حالة الشبكة وحصة الطلبات على النتيجة. يظل تحديث التطبيق نفسه معطلًا حتى توفير إعدادات نشر موقعة. تستخدم النسخ الموزعة ملفًا تنفيذيًا ونسخة كاملة من WebView2 وفق [تعليمات التوزيع](AGENTS.md). لا تكفي خطوة نسخ الملف التنفيذي وحدها لإعداد حزمة مستقلة.
+| Command | Purpose |
+|:---:|:---:|
+| `Run-Dev.cmd dev` | Start the Tauri development window. |
+| `Run-Dev.cmd test-local` | Check TypeScript, build the frontend and run offline Rust tests. |
+| `Run-Dev.cmd test` | Include live public GitHub integration tests. These consume API quota. |
 
-## إدارة المشاريع
+The launcher stages a disposable workspace outside the source tree. Shared Node dependencies and Cargo outputs stay in the development cache. The fixed WebView2 distribution runtime is excluded from Git. See [distribution requirements](AGENTS.md) before packaging.
 
-من تبويب الطابور اختر التتابع أو عدد المشاريع المتوازية أو بدء الكل. يفتح زر + نموذج تنزيل جديد. تعمل الإصدارات داخل المشروع بالترتيب مع إبقاء توازي الملفات حسب الإعدادات. الإيقاف المؤقت للمشروع يتيح للمشروع التالي أخذ مكانه. سهم الأولوية ينقل المشروع إلى المقدمة. استخدم Run-Dev.cmd dev لتجربة المصدر الحالي، وRun-Dev.cmd test للفحص. الوضع الافتراضي لسكربت البناء هو الفحص.
+## Project structure
+
+- [Rust backend](Backend/src) handles GitHub requests, credentials, transfers, storage and archive verification.
+- [React frontend](Frontend/src) provides the multilingual TypeScript interface hosted by Tauri v2.
+- [Versioning](Versioning) contains the build launcher, manifests, [change history](Versioning/Changelog.md) and [verification notes](Versioning/Verification.ar.md).
+
+GitHub Release Archivist is an independent desktop project. It is not affiliated with or endorsed by GitHub.
