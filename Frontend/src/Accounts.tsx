@@ -145,6 +145,14 @@ export function Accounts() {
   const field = useRef<HTMLInputElement>(null);
   const oauthDetails = useRef<HTMLDetailsElement>(null);
   const requestCode = useRef<HTMLButtonElement>(null);
+  const challenge = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!device?.code) return;
+    const frame = requestAnimationFrame(() =>
+      challenge.current?.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [device?.code]);
   const revision = useRef(0);
   const [stale, setStale] = useState(false);
   const lock = useRef(false);
@@ -539,18 +547,12 @@ export function Accounts() {
                   "Введите код только на github.com/login/device и дождитесь подтверждения.",
                 )}
               </p>
+              <div className="device-challenge" ref={challenge} role="group" aria-labelledby="device-title">
+                <strong id="device-title">{t("Your device code", "رمز جهازك", "Код вашего устройства")}</strong>
+                <code dir="ltr">{device.code}</code>
+                <small>{t("Expires in", "ينتهي خلال", "Истекает через")} <bdi dir="ltr">{duration(device.expires, time)}</bdi></small>
+              </div>
               <div className="wrap">
-                <code
-                  dir="ltr"
-                  style={{
-                    userSelect: "text",
-                    fontSize: 22,
-                    color: "var(--accent)",
-                  }}
-                >
-                  {device.code}
-                </code>
-                <bdi>{duration(device.expires, time)}</bdi>
                 <button
                   disabled={busy}
                   onClick={() =>

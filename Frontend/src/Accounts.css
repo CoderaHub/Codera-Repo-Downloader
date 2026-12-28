@@ -56,6 +56,27 @@
   font-weight: 600;
 }
 .session-info bdi { font-variant-numeric: tabular-nums; }
+.device-challenge {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  background: var(--soft);
+  border: 1px solid var(--accent);
+  margin: 14px 0;
+  border-radius: 14px;
+  padding: 16px;
+}
+.device-challenge code {
+  user-select: all;
+  letter-spacing: .12em;
+  font: bold clamp(20px, 3vw, 32px) ui-monospace, monospace;
+  color: var(--accent);
+  background: var(--field);
+  border-radius: 8px;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+.device-challenge small { font-variant-numeric: tabular-nums; }
 .session-info .session-warning {
   color: color-mix(in srgb, #e58223 58%, var(--ink));
   font-weight: 650;
