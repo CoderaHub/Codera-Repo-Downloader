@@ -1,4 +1,42 @@
 @import "tailwindcss";
+
+.app :is(button, summary, [role=button], label.button) svg.lucide { stroke-width: 2.55; }
+.app .titlebar button svg.lucide { stroke-width: 2.65; }
+.app .titlebar :is(.lucide-book-open, .lucide-palette, .lucide-info, .lucide-languages) {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--ink);
+}
+.icon-hint {
+  position: fixed;
+  z-index: 99999;
+  width: max-content;
+  max-width: min(320px, 90vw);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  background: #101114;
+  color: white;
+  box-shadow: 0 5px 16px #0003;
+}
+.dark .icon-hint { background: #d3d6dc; color: #101114; }
+.about .integrity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 10px;
+  padding: 9px;
+  margin: 12px auto;
+  font-weight: 650;
+}
 :root {
   font:
     15px "Segoe UI",
@@ -351,12 +389,12 @@ h3,
   color: white;
   background: #d63845;
 }
-.titlebar button.theme {
-  width: 42px;
+.titlebar button.theme { width: 42px; }
+.titlebar button:has(.lucide-info) {
   margin-right: 10px;
   position: relative;
 }
-.theme:after {
+.titlebar button:has(.lucide-info)::after {
   content: "";
   position: absolute;
   right: -5px;

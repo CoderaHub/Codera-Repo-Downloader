@@ -430,7 +430,63 @@ async function startTransfer(job: Job) {
     if (row.state !== "active") throw Error(row.error || row.state);
   }
 }
+function useIconHints() {
+  useEffect(() => {
+    const hint = document.createElement("div");
+    hint.className = "icon-hint";
+    hint.setAttribute("role", "tooltip");
+    let current: HTMLElement | null = null;
+    let timer = 0;
+    let original = "";
+    const hide = () => {
+      clearTimeout(timer);
+      hint.remove();
+      if (current && original && !current.hasAttribute("title")) current.title = original;
+      current = null;
+      original = "";
+    };
+    const enter = (event: Event) => {
+      const el = event.target instanceof Element
+        ? event.target.closest<HTMLElement>("button,summary,[role=button],label.button") : null;
+      if (el === current) return;
+      hide();
+      if (!el || !el.querySelector("svg,img")) return;
+      const text = el.title || el.getAttribute("aria-label") || el.innerText.trim();
+      if (!text || (el.innerText.trim() === text && !el.title && !el.closest(".folded aside"))) return;
+      original = el.title;
+      current = el;
+      if (original) el.removeAttribute("title");
+      timer = window.setTimeout(() => {
+        if (!el.isConnected || !(el.matches(":hover") || el.matches(":focus-visible"))) return hide();
+        const host = el.closest("dialog,.app");
+        if (!host) return hide();
+        hint.textContent = text;
+        host.appendChild(hint);
+        const r = el.getBoundingClientRect();
+        const { offsetWidth: w, offsetHeight: h } = hint;
+        hint.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + (r.width - w) / 2)) + "px";
+        hint.style.top = (r.bottom + h + 12 <= innerHeight ? r.bottom + 7 : Math.max(5, r.top - h - 7)) + "px";
+      }, 280);
+    };
+    const leave = (e: Event) => {
+      if (!(e instanceof MouseEvent && e.relatedTarget instanceof Node && current?.contains(e.relatedTarget))) hide();
+    };
+    const events: [string, EventListener][] = [
+      ["pointerover", enter], ["focusin", enter], ["pointerout", leave],
+      ["focusout", hide], ["pointerdown", hide], ["keydown", hide], ["scroll", hide],
+    ];
+    events.forEach(([name, fn]) => document.addEventListener(name, fn, true));
+    window.addEventListener("blur", hide);
+    return () => {
+      hide();
+      events.forEach(([name, fn]) => document.removeEventListener(name, fn, true));
+      window.removeEventListener("blur", hide);
+    };
+  }, []);
+}
+
 function App() {
+  useIconHints();
   const { i18n: i } = useTranslation(),
     ar = i.language === "ar",
     t = (a: string, b: string) =>
@@ -1600,6 +1656,9 @@ function App() {
             "Загрузка, проверка и архивация релизов GitHub.",
           )}
         </p>
+        <div className="integrity">
+          <ShieldCheck size={19} /> {l("File integrity", "سلامة الملفات", "Целостность файлов")} · SHA-256
+        </div>
         <small>Rust · Tauri v2 · React · WebView2</small>
         <form method="dialog">
           <button className="primary">{l("Close", "إغلاق", "Закрыть")}</button>
@@ -1732,9 +1791,7 @@ function App() {
           );
         })}
         <div className="grow" />
-        <div className="seal">
-          <ShieldCheck size={17} /> SHA-256
-        </div>
+
       </aside>
       <div className="tabs">
         <button aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>

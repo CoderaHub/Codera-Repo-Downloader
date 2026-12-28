@@ -76,13 +76,9 @@ export function TitleBar({
           v{import.meta.env.VITE_APP_VERSION}
         </button>
       </div>
-      <button title={l("User guide", "دليل الاستخدام", "Руководство")}
-        aria-pressed={guideOpen} onClick={guide}>
-        <BookOpen size={22} strokeWidth={2.1} />
-      </button>
       <GradientPicker {...gradient} />
       <details ref={menu} className="languages">
-        <summary title={l("Language", "اللغة", "Язык")}>
+        <summary aria-label={l("Language", "اللغة", "Язык")}>
           <Languages size={21} />
         </summary>
         <div>
@@ -102,14 +98,8 @@ export function TitleBar({
         </div>
       </details>
       <button
-        title={l("Information", "معلومات البرنامج", "О программе")}
-        onClick={about}
-      >
-        <Info size={21} strokeWidth={2.4} />
-      </button>
-      <button
         className="theme"
-        title={
+        aria-label={
           dark
             ? l("Light theme", "الثيم الفاتح", "Светлая тема")
             : l("Dark theme", "الثيم الداكن", "Тёмная тема")
@@ -122,14 +112,24 @@ export function TitleBar({
           <Moon size={23} strokeWidth={2.3} />
         )}
       </button>
+      <button aria-label={l("User guide", "دليل الاستخدام", "Руководство")}
+        aria-pressed={guideOpen} onClick={guide}>
+        <BookOpen size={22} strokeWidth={2.65} />
+      </button>
       <button
-        title={l("Minimize", "تصغير", "Свернуть")}
+        aria-label={l("Information", "معلومات البرنامج", "О программе")}
+        onClick={about}
+      >
+        <Info size={21} strokeWidth={2.65} />
+      </button>
+      <button
+        aria-label={l("Minimize", "تصغير", "Свернуть")}
         onClick={() => win.minimize()}
       >
         <Minus size={16} />
       </button>
       <button
-        title={
+        aria-label={
           max
             ? l("Restore", "استعادة", "Восстановить")
             : l("Maximize", "تكبير", "Развернуть")
@@ -140,7 +140,7 @@ export function TitleBar({
       </button>
       <button
         className="close"
-        title={l("Close", "إغلاق", "Закрыть")}
+        aria-label={l("Close", "إغلاق", "Закрыть")}
         onClick={() => win.close()}
       >
         <X size={18} />
