@@ -1,0 +1,385 @@
+import React, { useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import {
+  ArrowLeft, ArrowRight, Archive, ChevronRight, Copy, FileDown,
+  Folder, FolderInput, History, Search, Trash2, Undo2,
+} from "lucide-react";
+import type { Job, Row } from "./main";
+import "./Catalog.css";
+
+type Entry = Row & {
+  hiddenLibrary?: boolean;
+  hiddenHistory?: boolean;
+  libraryBatch?: number;
+  historyBatch?: number;
+};
+type Props = {
+  mode: "library" | "history";
+  rows: Entry[];
+  queue: Pick<Job, "id">[];
+  renderRow: (row: Row) => React.ReactNode;
+  l: (en: string, ar: string, ru: string) => string;
+  note: (message: string) => void;
+  refresh: () => Promise<unknown>;
+};
+type Group = {
+  key: string;
+  name: string;
+  members: Entry[];
+  roots: Set<string>;
+  total: number;
+};
+type Request = { title: string; records: Entry[] };
+
+const pageSize = 20;
+
+function projects(rows: Entry[]) {
+  const groups = new Map<string, Group>();
+  for (const row of rows) {
+    const name = row.job.repo, key = name.toLowerCase();
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, name, members: [], roots: new Set(), total: 0 };
+      groups.set(key, group);
+    }
+    group.members.push(row);
+    group.roots.add(row.root);
+    group.total += row.result?.bytes || 0;
+  }
+  return groups;
+}
+
+function size(value: number) {
+  const index = value > 0 ? Math.min(5, Math.floor(Math.log2(value) / 10)) : 0;
+  return (value / 1024 ** index).toFixed(index ? 1 : 0) +
+    " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][index];
+}
+
+function matches(row: Entry, key: string) {
+  return !key || [row.job.repo, row.job.r.tag, row.result?.path, row.root, row.error]
+    .some((part) => part?.toLowerCase().includes(key));
+}
+
+// History exports include only visible metadata, never job settings, URLs or credentials.
+function exportHistory(rows: Entry[]) {
+  const records = rows.map(({ job, time, state, result, root }) => ({
+    repository: job.repo, tag: job.r.tag, state,
+    timestamp: new Date(time * 1000).toISOString(),
+    root, path: result?.path, bytes: result?.bytes, files: result?.count,
+  }));
+  const anchor = document.createElement("a");
+  anchor.href = URL.createObjectURL(new Blob(
+    [JSON.stringify({ schema: 1, records }, null, 2)], { type: "application/json" },
+  ));
+  anchor.download = "Archivist-history.json";
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 10000);
+}
+
+export function Catalog({ mode, rows, queue, renderRow, l, note, refresh }: Props) {
+  const library = mode === "library";
+  const [project, setProject] = useState("");
+  const [search, setSearch] = useState("");
+  const [state, setState] = useState("");
+  const [order, setOrder] = useState("new");
+  const [selected, setSelected] = useState(new Set<string>());
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [request, setRequest] = useState<Request>();
+  const [message, setMessage] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  const { entries, groups, undo, removed } = useMemo(() => {
+    const entries: Entry[] = [];
+    let undo = 0, removed = 0;
+    for (const row of rows) {
+      if (library && row.state !== "done") continue;
+      if (library ? row.hiddenLibrary : row.hiddenHistory) {
+        const batch = (library ? row.libraryBatch : row.historyBatch) || 0;
+        if (batch > undo) {
+          undo = batch;
+          removed = 0;
+        }
+        if (batch === undo) removed++;
+      } else entries.push(row);
+    }
+    entries.sort((a, b) => b.time - a.time);
+    return { entries, groups: library ? projects(entries) : new Map<string, Group>(), undo, removed };
+  }, [rows, library]);
+  const current = groups.get(project);
+  const overview = library && !current;
+  const key = search.trim().toLowerCase();
+  const items = useMemo(() => {
+    if (overview) {
+      const data = Array.from(groups.values())
+        .filter((g) => !key || g.members.some((row) => matches(row, key)));
+      if (order === "size") data.sort((a, b) => b.total - a.total);
+      if (order === "name") data.sort((a, b) => a.name.localeCompare(b.name));
+      return data;
+    }
+    const data = (current?.members || entries)
+      .filter((row) => (!state || row.state === state) && matches(row, key));
+    if (order === "size") data.sort((a, b) => (b.result?.bytes || 0) - (a.result?.bytes || 0));
+    if (order === "name") data.sort((a, b) =>
+      a.job.repo.localeCompare(b.job.repo) || a.job.r.tag.localeCompare(b.job.r.tag, undefined, { numeric: true }));
+    return data;
+  }, [overview, current, entries, groups, key, state, order]);
+  const queued = useMemo(() => new Set(queue.map((job) => job.id)), [queue]);
+  const available = (r: Entry) => !queued.has(r.job.id);
+  const last = Math.max(0, Math.ceil(items.length / pageSize) - 1);
+  const index = Math.min(page, last);
+  const visible = items.slice(index * pageSize, (index + 1) * pageSize);
+  const itemId = (item: Group | Entry) => "members" in item ? item.key : item.job.id;
+  const members = (item: Group | Entry) => "members" in item ? item.members : [item];
+  const selectable = visible.filter((item) => members(item).every(available)).map(itemId);
+  const picked = items.filter((item) => selected.has(itemId(item))).flatMap(members);
+  const allChecked = !!selectable.length && selectable.every((id) => selected.has(id));
+
+  const projectsLabel = l("Projects", "المشاريع", "Проекты");
+  const recordsLabel = library ? l("Archives", "الأرشيفات", "Архивы") : l("Records", "السجلات", "Записи");
+  const foldersLabel = l("Folders", "المجلدات", "Папки");
+  const removeLabel = l("Remove selected", "إزالة المحدد", "Убрать выбранные");
+  const clearLabel = current ? l("Remove project", "إزالة المشروع", "Убрать проект")
+    : library ? l("Clear library", "مسح المكتبة", "Очистить библиотеку")
+      : l("Clear history", "مسح السجل", "Очистить историю");
+  const searchLabel = l("Search by project, tag or path", "ابحث بالمشروع أو الإصدار أو المسار", "Проект, тег или путь");
+  const sortLabel = l("Sort by", "ترتيب حسب", "Сортировать по");
+  const pageLabel = l("Select page", "تحديد الصفحة", "Выбрать страницу");
+
+  function reset(next = "") {
+    setSearch(next);
+    setPage(0);
+    setSelected(new Set());
+    setMessage("");
+  }
+
+  function navigate(next: string) {
+    setProject(next);
+    setOrder("new");
+    reset();
+    dialog.current?.closest("main")?.scrollTo({ top: 0 });
+  }
+
+  function toggle(ids: string[], add: boolean) {
+    const updated = new Set(selected);
+    for (const id of ids) {
+      if (add) updated.add(id);
+      else updated.delete(id);
+    }
+    setSelected(updated);
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+    } catch (e) {
+      note(String(e));
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reindex() {
+    const root = await open({ directory: true });
+    if (!root) return;
+    try {
+      const count = await invoke<number>("reindex", { root });
+      reset();
+      setMessage(l("Archives added or restored", "الأرشيفات المضافة أو المستعادة", "Добавлено или восстановлено") + " · " + count);
+    } finally {
+      // The importer can index valid archives before finding a damaged one.
+      await refresh();
+    }
+  }
+
+  function confirmRemoval(title: string, records: Entry[]) {
+    if (!records.length || busy) return;
+    setRequest({ title, records });
+    dialog.current?.showModal();
+  }
+
+  async function change(restore: boolean) {
+    const records = restore ? [] : (request?.records || [])
+      .map(({ job, state, time }) => ({ id: job.id, state, time }));
+    const count = await invoke<number>("catalog_change", {
+      scope: mode, records, undo: restore ? undo : null,
+    });
+    reset();
+    await refresh();
+    if (restore) setMessage(l("Restored", "تمت الاستعادة", "Восстановлено") + " · " + count);
+  }
+
+  const all = current?.members || entries;
+  const removable = all.filter(available);
+  const selectedCount = items.filter((item) => selected.has(itemId(item))).length;
+  return (
+    <div className="catalog" data-mode={mode} aria-busy={busy}>
+      <dialog ref={dialog} aria-labelledby="catalog-title" onClose={() => setRequest(undefined)}>
+        <h2 id="catalog-title">{request?.title}</h2>
+        <p>{recordsLabel} · {request?.records.length}</p>
+        <p dir="ltr">{Array.from(new Set(request?.records.map((r) => r.job.repo))).slice(0, 4).join(" · ")}</p>
+        <p>{library
+          ? l("Only library entries will be removed. Files and history stay intact. You can undo this action.",
+              "ستُزال التسجيلات من المكتبة فقط. ستبقى الملفات والسجل كما هما، ويمكنك التراجع.",
+              "Исчезнут только записи библиотеки. Файлы и история сохранятся. Действие можно отменить.")
+          : l("Only history entries will be removed. Files and the library stay intact. You can undo this action.",
+              "ستُزال العمليات من السجل فقط. ستبقى الملفات والمكتبة كما هما، ويمكنك التراجع.",
+              "Исчезнут только записи истории. Файлы и библиотека сохранятся. Действие можно отменить.")}</p>
+        {request?.title === clearLabel && <p>{l(
+          "Includes all pages and filtered-out entries. Queued downloads are excluded.",
+          "يشمل جميع الصفحات حتى السجلات التي أخفاها البحث أو التصفية، ويستثني التنزيلات في الطابور.",
+          "Включает все страницы и скрытые фильтрами записи, кроме загрузок в очереди.",
+        )}</p>}
+        <div className="wrap">
+          <button onClick={() => dialog.current?.close()}>{l("Cancel", "إلغاء", "Отмена")}</button>
+          <button id="confirm-cleanup" className="danger" disabled={busy}
+            onClick={() => { dialog.current?.close(); void run(() => change(false)); }}>
+            {l("Confirm removal", "تأكيد الإزالة", "Подтвердить удаление")}
+          </button>
+        </div>
+      </dialog>
+
+      <section className="catalog-actions">
+        {current && <>
+          <div className="catalog-top">
+            <button className="catalog-back" onClick={() => navigate("")}>
+              <ArrowLeft className="catalog-arrow" size={16} />{projectsLabel}
+            </button>
+            <strong dir="ltr">{current.name}</strong>
+            <em dir="ltr">{size(current.total)}</em>
+          </div>
+          <details>
+            <summary><Folder size={16}/>{foldersLabel} · {current.roots.size}</summary>
+            {Array.from(current.roots).map((path) => (
+              <div className="catalog-path" key={path}>
+                <span dir="ltr">{path}</span>
+                <button title={l("Copy path", "نسخ المسار", "Копировать путь")}
+                  onClick={() => void run(async () => {
+                    await navigator.clipboard.writeText(path);
+                    setMessage(l("Path copied", "تم نسخ المسار", "Путь скопирован"));
+                  })}><Copy size={15} /></button>
+              </div>
+            ))}
+          </details>
+        </>}
+        <div className="catalog-top">
+          <b>{overview ? projectsLabel : recordsLabel} · {items.length}</b>
+          <span className="catalog-space"/>
+          {library && <button id="import-project" disabled={busy} onClick={() => void run(reindex)}>
+            <FolderInput size={16}/>{l("Import / reindex", "استيراد أو إعادة فهرسة", "Импорт / обновление")}
+          </button>}
+          {current && <button id="project-report" className="primary" disabled={busy}
+            onClick={() => void run(async () => {
+              const dir = await open({ directory: true });
+              if (dir) setMessage(await invoke<string>("report", { dir, repo: current.name }));
+            })}>
+            <FileDown size={16}/>{l("Project report", "تقرير المشروع", "Отчёт по проекту")}
+          </button>}
+          {!library && <button id="history-report" disabled={!items.length || busy}
+            onClick={() => exportHistory(items as Entry[])}>
+            <FileDown size={16}/>{l("Export results", "تصدير النتائج", "Экспорт результатов")}
+          </button>}
+          <button id="catalog-clear" disabled={busy || !removable.length}
+            onClick={() => confirmRemoval(clearLabel, removable)}>
+            <Trash2 size={16}/>{clearLabel}
+          </button>
+        </div>
+
+        <div className="catalog-filter">
+          <label><Search size={17}/>
+            <input type="search" placeholder={searchLabel} aria-label={searchLabel}
+              value={search} onChange={(e) => reset(e.target.value)}/>
+          </label>
+          {!library && <select value={state} aria-label={l("Status", "الحالة", "Статус")}
+            onChange={(e) => { setState(e.target.value); reset(search); }}>
+            <option value="">{l("All states", "كل الحالات", "Все статусы")}</option>
+            <option value="done">{l("Completed", "مكتمل", "Завершено")}</option>
+            <option value="failed">{l("Failed", "فشل", "Ошибка")}</option>
+            <option value="cancelled">{l("Stopped", "متوقف", "Остановлено")}</option>
+            <option value="active">{l("Active", "نشط", "В процессе")}</option>
+          </select>}
+          <select value={order} aria-label={sortLabel}
+            onChange={(e) => { setOrder(e.target.value); setPage(0); }}>
+            <option value="new">{l("Most recent", "الأحدث", "Сначала новые")}</option>
+            <option value="size">{l("Largest", "الأكبر حجمًا", "Сначала крупные")}</option>
+            <option value="name">{l("Name", "الاسم", "Название")}</option>
+          </select>
+        </div>
+
+        {!!items.length && <div className="catalog-top catalog-select">
+          <label className="check">
+            <input type="checkbox" aria-label={pageLabel} checked={allChecked} disabled={busy || !selectable.length}
+              ref={(input) => { if (input) input.indeterminate = !allChecked && selectable.some((id) => selected.has(id)); }}
+              onChange={(e) => toggle(selectable, e.target.checked)}/>
+            {pageLabel}
+          </label>
+          {!!picked.length && <button disabled={busy || !picked.every(available)}
+            onClick={() => confirmRemoval(removeLabel, picked)}>
+            <Trash2 size={15}/>{removeLabel} · {selectedCount}
+          </button>}
+          <span className="catalog-space"/>
+          {last > 0 && <>
+            <button disabled={!index} title={l("Previous page", "الصفحة السابقة", "Назад")}
+              onClick={() => setPage(index - 1)}><ArrowLeft className="catalog-arrow" size={16}/></button>
+            <small dir="ltr">{index + 1} / {last + 1}</small>
+            <button disabled={index === last} title={l("Next page", "الصفحة التالية", "Далее")}
+              onClick={() => setPage(index + 1)}><ArrowRight className="catalog-arrow" size={16}/></button>
+          </>}
+        </div>}
+      </section>
+
+      {(!!undo || message || busy) && <div className="catalog-feedback" role="status">
+        {busy ? l("Working…", "جارٍ التنفيذ…", "Обработка…") : <>
+          {message && <span>{message}</span>}
+          {!!undo && <button id="catalog-undo" onClick={() => void run(() => change(true))}>
+            <Undo2 size={16}/>{l("Undo removal", "تراجع عن الإزالة", "Вернуть удалённые")} · {removed}
+          </button>}
+        </>}
+      </div>}
+
+      {!items.length && <article className="empty">
+        {library ? <Archive/> : <History/>}
+        <strong>{entries.length
+          ? l("No matches", "لا توجد نتائج", "Нет совпадений")
+          : library ? l("No archives yet", "لا توجد أرشيفات بعد", "Архивов пока нет")
+            : l("No history yet", "لا توجد عمليات بعد", "История пуста")}</strong>
+        {(state || key) && <button onClick={() => { reset(); setState(""); }}>
+          {l("Reset filters", "مسح عوامل التصفية", "Сбросить фильтры")}
+        </button>}
+      </article>}
+
+      {visible.map((item) => {
+        const id = itemId(item), records = members(item);
+        const name = "members" in item ? item.name : item.job.repo + " " + item.job.r.tag;
+        const locked = busy || !records.every(available);
+        const remove = l("Remove", "إزالة", "Убрать") + " " + name;
+        return <div key={id} className={"catalog-row" + (selected.has(id) ? " is-checked" : "")}>
+          <input type="checkbox" checked={selected.has(id)} aria-label={name} disabled={locked}
+            onChange={(e) => toggle([id], e.target.checked)}/>
+          {"members" in item ?
+            <button className="catalog-project" onClick={() => navigate(item.key)}>
+              <span className="catalog-icon"><Folder size={21}/></span>
+              <span className="catalog-title">
+                <strong dir="ltr">{item.name}</strong>
+                <small>{recordsLabel} · {item.members.length}　{foldersLabel} · {item.roots.size}</small>
+              </span>
+              <span className="catalog-stats" dir="ltr">
+                {size(item.total)}
+                <small>{new Date(item.members[0].time * 1000).toLocaleDateString()}</small>
+              </span>
+              <ChevronRight className="catalog-arrow" size={18}/>
+            </button> : renderRow(item)}
+          <button className="catalog-remove" disabled={locked} title={remove}
+            aria-label={remove} onClick={() => confirmRemoval(remove, records)}>
+            <Trash2 size={16}/>
+          </button>
+        </div>;
+      })}
+    </div>
+  );
+}

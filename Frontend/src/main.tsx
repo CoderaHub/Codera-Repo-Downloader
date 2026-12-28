@@ -1,3 +1,4 @@
+import { Catalog } from "./Catalog";
 import { Accounts } from "./Accounts";
 import Repository from "./Repository";
 import { Watchlist } from "./Watchlist";
@@ -72,7 +73,7 @@ import {
   Globe,
   RefreshCw,
 } from "lucide-react";
-import { BarChart, Bar, Tooltip, ResponsiveContainer, XAxis } from "recharts";
+import { ChartNoAxesCombined } from "lucide-react";
 import Papa from "papaparse";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
@@ -102,6 +103,7 @@ type Rel = {
   body: string;
   files: FileRow[];
 };
+const Statistics = React.lazy(() => import("./Statistics"));
 type Plan = {
   latestOnly?: boolean;
   repo: string;
@@ -503,7 +505,6 @@ function App() {
     [menu, openMenu] = useState(false),
     [expanded, expand] = useState(""),
     [label, title] = useState(""),
-    [filter, search] = useState(""),
     [visibleRows, showMore] = useState(25),
     [finalizing, pack] = useState<Record<string, boolean>>({}),
     [target, choose] = useState<{ job: Job; path: string } | null>(null);
@@ -727,6 +728,8 @@ function App() {
       });
   }, [hist.isSuccess, hist.error]);
   const rows = hist.data || [];
+  const historyRows = React.useMemo(() => rows.filter((r) => !r.hiddenHistory), [rows]);
+  const libraryRows = React.useMemo(() => rows.filter((r) => !r.hiddenLibrary), [rows]);
   useEffect(() => {
     const resetPreview = () => show(undefined);
     window.addEventListener("archivist-identity", resetPreview);
@@ -871,6 +874,7 @@ function App() {
     l("Watchlist", "المتابعة", "Наблюдение"),
     l("Accounts", "الحسابات", "Аккаунты"),
     l("GitHub tools", "أدوات GitHub", "Инструменты GitHub"),
+    l("Statistics", "الإحصائيات", "Статистика"),
   ];
   const icons = [
     FolderDown,
@@ -883,6 +887,7 @@ function App() {
     Bell,
     UserRound,
     Terminal,
+    ChartNoAxesCombined,
   ];
   const modes = [
     t("آخر مستقر · جميع الملفات", "Latest stable · all assets"),
@@ -1500,11 +1505,6 @@ function App() {
       navigate(1);
     }
   }
-  const library = rows.filter(
-    (h) =>
-      h.state === "done" &&
-      h.job.repo.toLowerCase().includes(filter.toLowerCase()),
-  );
   const report = (h: Row) => (
     <article key={h.job.id}>
       <div className="line">
@@ -1540,13 +1540,13 @@ function App() {
             {t("تحقق", "Audit")}
           </button>
         )}
-        <button
+        {tab === 1 && <button
           title={removeLabel}
           disabled={queue.some((q) => q.id === h.job.id)}
           onClick={() => ask(h.job, h.result?.path || h.folder || h.root)}
         >
           <Trash2 size={16} />
-        </button>
+        </button>}
         <button
           disabled={queue.some((q) => q.id === h.job.id)}
           onClick={() => retry(h.job, !!h.result)}
@@ -1698,7 +1698,7 @@ function App() {
             </svg>
           </button>
         </div>
-        {[0, 1, 2, 3, 6, 7, 9, 8, 4, 5].map((k) => {
+        {[0, 1, 2, 3, 10, 6, 7, 9, 8, 4, 5].map((k) => {
           const n = nav[k];
           const I = icons[k];
           return (
@@ -2296,71 +2296,22 @@ function App() {
               {rows
                 .filter(
                   (h) =>
-                    (!focus || focus === h.job.batch) &&
+                    !h.hiddenHistory && (!focus || focus === h.job.batch) &&
                     !queue.some((q) => q.id === h.job.id),
                 )
                 .slice(0, focus ? undefined : 3)
                 .map(report)}
             </>
           )}
-          {tab === 2 && (
-            <>
-              <section>
-                <button
-                  onClick={async () => {
-                    const root = await open({ directory: true });
-                    if (root)
-                      try {
-                        const count = await invoke<number>("reindex", { root });
-                        await hist.refetch();
-                        note(t("تمت إعادة الفهرسة · ", "Reindexed · ") + count);
-                      } catch (e) {
-                        note(String(e));
-                      }
-                  }}
-                >
-                  <Library size={16} />
-                  {t("إعادة فهرسة مجلد مشروع", "Reindex a project folder")}
-                </button>
-              </section>
-              <input
-                placeholder={t("بحث في المكتبة", "Search library")}
-                value={filter}
-                onChange={(e) => search(e.target.value)}
-              />
-              {!library.length && (
-                <article className="empty">
-                  <Tray />
-                  <strong>{t("لا توجد أرشيفات", "No archives yet")}</strong>
-                </article>
-              )}
-              {library.map(report)}
-            </>
+          {(tab === 2 || tab === 3) && (
+            <Catalog key={tab} mode={tab === 2 ? "library" : "history"}
+              rows={rows} queue={queue} renderRow={report}
+              l={l} note={note} refresh={() => hist.refetch()} />
           )}
-          {tab === 3 && (
-            <>
-              {library.length > 0 && (
-                <section dir="ltr">
-                  <ResponsiveContainer width="100%" height={155}>
-                    <BarChart
-                      data={library.slice(0, 15).map((x) => ({
-                        tag: x.job.r.tag,
-                        MB: Math.round((x.result?.bytes || 0) / 1048576),
-                      }))}
-                    >
-                      <XAxis dataKey="tag" />
-                      <Bar dataKey="MB" fill="var(--marker)" radius={5} />
-                      <Tooltip />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </section>
-              )}
-              {rows.length ? (
-                rows.map(report)
-              ) : (
-                <p>{t("لا توجد عمليات بعد", "No operations yet")}</p>
-              )}
-            </>
+          {tab === 10 && (
+            <React.Suspense fallback={<p role="status">{l("Loading…", "جارٍ الفتح…", "Загрузка…")}</p>}>
+              <Statistics rows={historyRows} />
+            </React.Suspense>
           )}
           {tab === 4 && (
             <section>
@@ -2486,7 +2437,7 @@ function App() {
         <Watchlist
           visible={tab === 7}
           language={i.language}
-          rows={rows}
+          rows={libraryRows}
           ready={hist.isSuccess}
           refresh={() => void hist.refetch()}
           edit={(repo, config) => {
@@ -2501,7 +2452,7 @@ function App() {
             l={l}
             note={note}
             visible={tab === 2}
-            rows={rows}
+            rows={libraryRows}
             retry={retry}
             minutes={c.auditMinutes}
           />

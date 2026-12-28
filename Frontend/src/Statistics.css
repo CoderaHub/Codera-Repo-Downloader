@@ -1,0 +1,257 @@
+.gra-insights {
+  container: dashboard / inline-size;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.gra-insights button {
+  padding: 5px 11px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.insight-filters,
+.insight-heading,
+.insight-card > div,
+.insight-status,
+.insight-switch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.insight-filters,
+.insight-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.insight-filters select {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 365px;
+  margin: 0;
+  height: 40px;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.insight-switch {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.insight-switch button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.insight-switch button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.insight-reset {
+  width: 40px;
+  height: 40px;
+}
+.insight-cards,
+.insight-charts {
+  display: grid;
+  gap: 14px;
+}
+.insight-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.insight-charts { grid-template-columns: minmax(0, 1.6fr) minmax(328px, 1fr); }
+.insight-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 16px 18px;
+}
+.insight-panel h3 {
+  margin: 0;
+  min-height: 34px;
+}
+.insight-card:first-child {
+  background: linear-gradient(115deg, var(--soft), var(--glow)), var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+}
+.insight-card > div {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.insight-card svg,
+.insight-card:first-child strong,
+.insight-empty svg { color: var(--accent); }
+.insight-card strong {
+  display: block;
+  font-size: clamp(21px, 2.7cqi, 30px);
+  font-weight: 680;
+  line-height: 1.2;
+  margin-top: 10px;
+}
+.insight-heading .insight-switch button {
+  min-height: 26px;
+  padding: 3px 8px;
+}
+.insight-plot {
+  margin: 22px 0 27px;
+  display: flex;
+  height: 135px;
+  gap: 10px;
+}
+.insight-scale, .insight-axis {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+}
+.insight-scale {
+  flex-direction: column;
+  text-align: end;
+  margin-block: -8px;
+}
+.insight-bars {
+  flex: 1;
+  display: flex;
+  position: relative;
+  border-block: 1px solid var(--line);
+  background: linear-gradient(var(--line) 1px, transparent 1px) center / 100% 50%;
+}
+.insight-axis {
+  position: absolute;
+  inset: calc(100% + 7px) 0 auto;
+}
+.insight-column {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 6px 6px 0 0;
+}
+.insight-column > span {
+  max-width: 38px;
+  width: 70%;
+  background: linear-gradient(to top, var(--marker), var(--accent));
+  border-radius: 5px 5px 0 0;
+}
+.insight-column:is(:focus-visible, :hover) { background: var(--glow); }
+.insight-column:focus-visible { outline: 2px solid var(--accent); }
+.insight-tip {
+  pointer-events: none;
+  visibility: hidden;
+  position: absolute;
+  top: -12px;
+  z-index: 1;
+  background: var(--field);
+  padding: 8px 12px;
+  color: var(--ink);
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 16px #0002;
+  font-size: 12px;
+  width: max-content;
+  max-width: min(245px, 42cqi);
+}
+.insight-column[data-side="start"] .insight-tip { inset-inline-start: 0; }
+.insight-column[data-side="end"] .insight-tip { inset-inline-end: 0; }
+.insight-column:is(:focus-visible, :hover) .insight-tip { visibility: visible; }
+.insight-status {
+  min-height: 176px;
+  gap: clamp(14px, 2cqi, 24px);
+}
+.insight-donut {
+  width: clamp(122px, 13cqi, 154px);
+  aspect-ratio: 1;
+  padding: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.insight-donut > div {
+  height: 100%;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  border-radius: inherit;
+}
+.insight-donut strong { font-size: 22px; }
+.insight-legend {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.insight-legend > div {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.insight-legend span { height: 8px; border-radius: 50%; }
+.insight-legend b { color: var(--ink); }
+.insight-grid {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+.insight-grid table {
+  margin: 0 auto;
+  min-width: 515px;
+}
+.insight-grid th,
+.insight-grid td { padding: 7px; }
+.insight-grid td:first-child,
+.insight-grid th:first-child { text-align: start; width: 34%; }
+.insight-grid td:last-child { width: 20%; }
+.insight-grid tbody tr:last-child td { border-bottom: 0; }
+.insight-grid tbody tr:hover { background: var(--glow); }
+.insight-grid button {
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  padding: 2px;
+  margin: auto;
+  min-height: 28px;
+}
+.insight-grid :is(td,th):first-child button { margin: 0; text-align: start; }
+.insight-grid td button,
+.insight-grid th:not([aria-sort="none"]) button { color: var(--accent); }
+.insight-grid button:hover { text-decoration: underline; }
+.insight-track {
+  height: 4px;
+  margin-top: 4px;
+  background: var(--line);
+  border-radius: 3px;
+}
+.insight-track > div {
+  height: 100%;
+  background: var(--marker);
+  border-radius: inherit;
+}
+.insight-empty {
+  padding: 55px 20px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.insight-more { margin: 10px auto 0; }
+.insight-note { font-size: 13px; line-height: 1.6; }
+
+@container dashboard (max-width: 770px) {
+  .insight-charts { grid-template-columns: minmax(0, 1fr); }
+  .insight-status { min-height: 142px; justify-content: center; gap: 7cqi; }
+  .insight-legend { max-width: 270px; }
+  .insight-panel { padding: 12px; }
+  .insight-cards, .insight-charts { gap: 10px; }
+}
+@container dashboard (max-width: 640px) {
+  .insight-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .insight-filters select { max-width: none; flex-basis: 100%; }
+  .insight-switch button { padding-inline: 7px; }
+}
