@@ -615,9 +615,72 @@ button:disabled {
     margin: 2px 0;
   }
 }
-main {
-  scrollbar-color: var(--line) transparent;
-  scrollbar-width: thin;
+/* Keep native scrolling and the system's scrollbar side in both directions.
+   Forced colors intentionally use the operating system's own controls. */
+@media (forced-colors: none) {
+  .app {
+    --scroll-track: var(--field);
+    --scroll-from: var(--accent);
+    --scroll-to: var(--accent);
+    --scroll-size: 14px;
+    --scroll-inset: 3px;
+  }
+  @supports (color: color-mix(in srgb, white, black)) {
+    .app {
+      --scroll-tint: 39%;
+      --scroll-track: color-mix(in srgb, var(--surface) 60%, var(--line));
+      --scroll-from: color-mix(in srgb, var(--start) var(--scroll-tint), var(--ink));
+      --scroll-to: color-mix(in srgb, var(--end) var(--scroll-tint), var(--ink));
+    }
+    .app.dark { --scroll-tint: 46%; }
+  }
+
+  /* Non-auto standard properties override the WebView2 thumb selectors. */
+  @supports not selector(::-webkit-scrollbar) {
+    .app { scrollbar-color: var(--scroll-from) var(--scroll-track); }
+  }
+  @supports selector(::-webkit-scrollbar) {
+    .app :where(aside, .picker, .popup) { --scroll-size: 12px; }
+    .app .tabs {
+      --scroll-size: 7px;
+      --scroll-inset: 1px;
+    }
+    .app ::-webkit-scrollbar {
+      width: var(--scroll-size);
+      height: var(--scroll-size);
+    }
+    .app ::-webkit-scrollbar-track,
+    .app ::-webkit-scrollbar-thumb {
+      border: var(--scroll-inset) solid transparent;
+      border-radius: 999px;
+      background-clip: padding-box;
+    }
+    .app ::-webkit-scrollbar-track { background-color: var(--scroll-track); }
+    .app ::-webkit-scrollbar-thumb {
+      background-color: var(--scroll-track);
+      background-image: linear-gradient(var(--scroll-axis, 180deg), var(--scroll-from), var(--scroll-to));
+    }
+    .app ::-webkit-scrollbar-thumb:vertical { min-height: 36px; }
+    .app ::-webkit-scrollbar-thumb:horizontal {
+      --scroll-axis: 90deg;
+      min-width: 36px;
+    }
+    .app ::-webkit-scrollbar-thumb:hover {
+      border-width: max(0px, calc(var(--scroll-inset) - 1px));
+      background-color: var(--ink);
+      background-image: linear-gradient(
+        var(--scroll-axis, 180deg),
+        color-mix(in srgb, var(--scroll-from) 70%, var(--ink)),
+        color-mix(in srgb, var(--scroll-to) 70%, var(--ink))
+      );
+    }
+    .app ::-webkit-scrollbar-thumb:active {
+      border-width: max(0px, calc(var(--scroll-inset) - 2px));
+      background-color: var(--ink);
+      background-image: none;
+    }
+    .app ::-webkit-scrollbar-corner { background: transparent; }
+  }
 }
 table {
   overflow-wrap: anywhere;
