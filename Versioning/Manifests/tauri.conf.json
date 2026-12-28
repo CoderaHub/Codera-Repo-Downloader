@@ -1,6 +1,6 @@
 {
-  "productName": "GitHub Release Archivist v0.0.1",
-  "version": "0.0.1",
+  "productName": "GitHub Release Archivist v0.0.2",
+  "version": "0.0.2",
   "identifier": "io.github.coderahub.archivist",
   "build": {
     "frontendDist": "../dist",
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "GitHub Release Archivist v0.0.1",
+        "title": "GitHub Release Archivist v0.0.2",
         "width": 1220,
         "height": 830,
         "minWidth": 900,
