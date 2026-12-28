@@ -5,6 +5,18 @@ use reqwest::{RequestBuilder, Response};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// Public registration of the desktop client. Forks replace both values here.
+const OAUTH_CLIENT_ID: &str = "Ov23lik3vMPI99nWvsDM";
+const OAUTH_APP_NAME: &str = "CoderaHub Release Archivist";
+
+fn client_identity(custom: Option<&str>) -> Result<String> {
+    let id = custom.map(str::trim).filter(|v| !v.is_empty()).unwrap_or(OAUTH_CLIENT_ID);
+    ensure!((6..=100).contains(&id.len())
+        && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)),
+        "Invalid client ID");
+    Ok(id.to_owned())
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -13,6 +25,16 @@ fn now() -> u64 {
 }
 
 #[cfg(windows)]
+#[path = "protection.rs"]
+mod protection;
+#[path = "renewal.rs"]
+mod renewal;
+
+pub(super) fn start_renewal() {
+    renewal::start();
+}
+
+#[cfg(all(windows, not(test)))]
 mod vault {
     use super::*;
     use std::ffi::c_void;
@@ -85,10 +107,8 @@ mod vault {
                 !c.blob.is_null() && (1..=2560).contains(&c.size),
                 "Invalid credential"
             );
-            Ok(Some(
-                std::str::from_utf8(std::slice::from_raw_parts(c.blob, c.size as usize))?
-                    .to_owned(),
-            ))
+            let bytes = std::slice::from_raw_parts(c.blob, c.size as usize);
+            protection::unseal(key, bytes).map(Some)
         }
     }
     pub fn write(key: &str, user: &str, value: &str) -> Result<()> {
@@ -96,6 +116,7 @@ mod vault {
             (1..=2560).contains(&value.len()),
             "Invalid credential length"
         );
+        let value = protection::seal(key, value)?;
         let mut name = target(key);
         let mut username = wide(user);
         let c = Credential {
@@ -173,7 +194,32 @@ mod vault {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(test)]
+mod vault {
+    use super::*;
+    use std::{cell::RefCell, collections::BTreeMap};
+    thread_local! {
+        static USERS: RefCell<BTreeMap<String, String>> = RefCell::new(BTreeMap::new());
+    }
+    pub fn read(key: &str) -> Result<Option<String>> {
+        Ok(USERS.with(|users| users.borrow().get(key).cloned()))
+    }
+    pub fn write(key: &str, _: &str, value: &str) -> Result<()> {
+        USERS.with(|users| users.borrow_mut().insert(key.to_owned(), value.to_owned()));
+        Ok(())
+    }
+    pub fn delete(key: &str) -> Result<()> {
+        USERS.with(|users| users.borrow_mut().remove(key));
+        Ok(())
+    }
+    pub fn list() -> Result<Vec<String>> {
+        Ok(USERS.with(|users| users.borrow().keys()
+            .filter_map(|k| k.strip_prefix("account/").map(str::to_owned)).collect()))
+    }
+    pub fn open_device() -> Result<()> { bail!("Disabled during tests") }
+}
+
+#[cfg(all(not(windows), not(test)))]
 mod vault {
     use super::*;
     pub fn read(_: &str) -> Result<Option<String>> {
@@ -205,9 +251,6 @@ fn account_key(login: &str) -> Result<String> {
     Ok(format!("account/{login}"))
 }
 fn active() -> Result<String> {
-    if cfg!(test) {
-        return Ok(String::new());
-    }
     Ok(vault::read("active")?.unwrap_or_default())
 }
 fn env_token() -> Option<String> {
@@ -215,22 +258,30 @@ fn env_token() -> Option<String> {
         .ok()
         .filter(|t| !t.trim().is_empty())
 }
-pub(super) fn token() -> Result<Option<String>> {
-    let login = active()?;
+// A release keeps its initial identity through retries and concurrent files.
+// Never serialize this value in a job, queue, error message or report.
+tokio::task_local! {
+    pub(super) static SESSION: String;
+}
+pub(super) fn identity() -> Result<String> {
+    SESSION.try_with(Clone::clone).map_or_else(|_| active(), Ok)
+}
+pub(super) async fn token() -> Result<Option<String>> {
+    let login = identity()?;
     if login.is_empty() {
         return Ok(env_token());
     }
-    let secret = vault::read(&account_key(&login)?)?
-        .context("Selected account is missing. Sign in again.")?;
-    Ok(Some(secret))
+    // Bind jobs to the account, not an expiring or revoked secret.
+    renewal::refresh(&login, false).await?;
+    Ok(Some(renewal::token(&login)?))
 }
-pub(super) fn has_token() -> Result<bool> {
-    Ok(token()?.is_some())
+pub(super) async fn has_token() -> Result<bool> {
+    Ok(token().await?.is_some())
 }
-pub(super) fn git_header() -> Result<Option<String>> {
+pub(super) async fn git_header() -> Result<Option<String>> {
     // Use reqwest's Basic encoder. Pass the header to Git through process-local
     // environment variables, never command arguments or persisted config.
-    let Some(secret) = token()? else {
+    let Some(secret) = token().await? else {
         return Ok(None);
     };
     let request = client()?
@@ -249,11 +300,11 @@ fn api_origin(u: &Url) -> bool {
         && u.username().is_empty()
         && u.password().is_none()
 }
-pub(super) fn get(c: &Client, url: &str) -> Result<RequestBuilder> {
+pub(super) async fn get(c: &Client, url: &str) -> Result<RequestBuilder> {
     let u = Url::parse(url)?;
     let mut req = c.get(u.clone());
     if api_origin(&u) {
-        if let Some(secret) = token()? {
+        if let Some(secret) = token().await? {
             req = req.bearer_auth(secret)
         }
         if u.path().contains("/releases/assets/") {
@@ -261,6 +312,24 @@ pub(super) fn get(c: &Client, url: &str) -> Result<RequestBuilder> {
         }
     }
     Ok(req)
+}
+
+// Invalidate only the session actually rejected by GitHub. An old response must
+// never disconnect a freshly rotated credential or a newly selected account.
+pub(super) async fn send(req: RequestBuilder) -> reqwest::Result<Response> {
+    let attempt = req.try_clone();
+    let res = req.send().await.map_err(|e| e.without_url())?;
+    if res.status() == 401 && api_origin(res.url()) {
+        if let (Ok(login), Some(request)) = (identity(), attempt.and_then(|q| q.build().ok())) {
+            if !login.is_empty() && api_origin(request.url()) {
+                if let Some(rejected) = request.headers().get("authorization")
+                    .and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) {
+                    let _ = renewal::invalidate(&login, rejected);
+                }
+            }
+        }
+    }
+    Ok(res)
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -278,8 +347,47 @@ pub(super) fn long_wait() -> Option<u64> {
     let until = QUOTA.lock().unwrap().as_ref()?.until;
     (until > now() + 30).then_some(until)
 }
+// Reserve the final API calls for required requests such as source archives.
+// A release report may omit the optional commit lookup, never its file checksums.
+pub(super) fn skip_optional_request() -> bool {
+    let at = now();
+    QUOTA.lock().unwrap().as_ref().is_some_and(|q| {
+        q.until > at || (q.reset > at && q.remaining <= (q.limit / 10).clamp(2, 10))
+    })
+}
+
+pub(super) fn cooling_down() -> bool {
+    QUOTA.lock().unwrap().as_ref().is_some_and(|q| q.until > now())
+}
+
+impl Quota {
+    // A successful request can consume the final credit. Respect its reset
+    // immediately instead of sending an extra request just to receive a 403.
+    fn observe(&mut self, limit: u64, remaining: u64, reset: u64, resource: &str, at: u64) {
+        if !resource.is_empty() && resource != "core" {
+            return;
+        }
+        if reset == self.reset && self.observed > 0 && self.until > at && self.remaining == 0 {
+            // A slower parallel response from the same window cannot restore credit.
+            return;
+        }
+        self.limit = limit;
+        self.remaining = remaining;
+        self.reset = reset;
+        self.resource = "core".into();
+        self.observed = at;
+        if remaining == 0 && reset > at && reset > self.until {
+            self.until = reset.min(at.saturating_add(86400));
+            self.reason = "primary".into();
+        } else if self.until <= at {
+            self.until = 0;
+            self.reason.clear();
+        }
+    }
+}
+
 fn update_quota(r: &Response, wait: Option<u64>, reason: &str) {
-    if !api_origin(r.url()) {
+    if !api_origin(r.url()) || SESSION.try_with(|saved| active().as_ref().ok() != Some(saved)).unwrap_or(false) {
         return;
     }
     let header = |k: &str| {
@@ -291,12 +399,10 @@ fn update_quota(r: &Response, wait: Option<u64>, reason: &str) {
     let num = |k: &str| header(k).parse::<u64>().ok();
     let mut state = QUOTA.lock().unwrap();
     let q = state.get_or_insert_with(Default::default);
-    if let Some(limit) = num("x-ratelimit-limit") {
-        q.limit = limit;
-        q.remaining = num("x-ratelimit-remaining").unwrap_or_default();
-        q.reset = num("x-ratelimit-reset").unwrap_or_default();
-        q.resource = header("x-ratelimit-resource").to_string();
-        q.observed = now();
+    if let (Some(limit), Some(remaining), Some(reset)) = (
+        num("x-ratelimit-limit"), num("x-ratelimit-remaining"), num("x-ratelimit-reset"),
+    ) {
+        q.observe(limit, remaining, reset, header("x-ratelimit-resource"), now());
     }
     if let Some(seconds) = wait {
         q.until = q.until.max(now().saturating_add(seconds));
@@ -361,10 +467,8 @@ async fn problem(r: Response, attempt: u32) -> (String, Option<u64>) {
         404 => "Resource missing or private. Check the active account.",
         _ => "GitHub request failed.",
     };
-    (
-        format!("{detail} {}", msg.chars().take(350).collect::<String>()),
-        None,
-    )
+    // The server body is only for classifying quotas. It can echo request data.
+    (detail.to_owned(), None)
 }
 pub(super) async fn download_response(r: Response) -> Result<Response> {
     let code = r.status().as_u16();
@@ -386,6 +490,12 @@ pub(super) async fn download_response(r: Response) -> Result<Response> {
     bail!("HTTP {code} · {reason}")
 }
 pub(super) async fn json_request(req: RequestBuilder, key: &str) -> Result<Value> {
+    Ok(json_page(req, key).await?.0)
+}
+
+// GitHub supplies a next link only when another page exists. Never follow
+// the URL itself: callers generate the next request on the same API origin.
+pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, bool)> {
     let github = req
         .try_clone()
         .context("Invalid API request")?
@@ -399,7 +509,7 @@ pub(super) async fn json_request(req: RequestBuilder, key: &str) -> Result<Value
                 tokio::time::sleep(Duration::from_secs(wait)).await;
             }
         }
-        let r = match req.try_clone().context("Invalid API request")?.send().await {
+        let r = match send(req.try_clone().context("Invalid API request")?).await {
             Ok(r) => r,
             Err(e) if attempt == 4 => return Err(e.without_url().into()),
             Err(_) => {
@@ -409,7 +519,10 @@ pub(super) async fn json_request(req: RequestBuilder, key: &str) -> Result<Value
         };
         if r.status().is_success() {
             update_quota(&r, None, "");
-            return Ok(r.json().await.map_err(|e| e.without_url())?);
+            let more = r.headers().get_all(reqwest::header::LINK).iter().any(|h| {
+                h.to_str().is_ok_and(|text| text.contains("rel=\"next\""))
+            });
+            return Ok((r.json().await.map_err(|e| e.without_url())?, more));
         }
         let code = r.status().as_u16();
         let delay = super::transfer::rate_delay(&r);
@@ -436,9 +549,7 @@ pub async fn limits(refresh: bool) -> Result<Value, String> {
         if !refresh || snapshot.until > now() {
             return Ok(json!(snapshot));
         }
-        let r = get(&client()?, "https://api.github.com/rate_limit")?
-            .send()
-            .await?;
+        let r = send(get(&client()?, "https://api.github.com/rate_limit").await?).await?;
         if !r.status().is_success() {
             let code = r.status().as_u16();
             let (reason, wait) = problem(r, 0).await;
@@ -455,17 +566,8 @@ pub async fn limits(refresh: bool) -> Result<Value, String> {
                 core["reset"].as_u64(),
             ) {
                 let mut q = QUOTA.lock().unwrap();
-                if q.as_ref().is_none_or(|s| s.observed == 0) {
-                    *q = Some(Quota {
-                        limit,
-                        remaining,
-                        reset,
-                        until: 0,
-                        reason: String::new(),
-                        resource: "core".into(),
-                        observed: now(),
-                    })
-                }
+                q.get_or_insert_with(Default::default)
+                    .observe(limit, remaining, reset, "core", now());
             }
         }
         Ok(json!(QUOTA.lock().unwrap().clone().unwrap_or_default()))
@@ -481,7 +583,8 @@ fn session_client() -> Result<Client> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?)
 }
-async fn save(secret: &str) -> Result<String> {
+async fn save(client_id: &str, grant: &Value, received: u64) -> Result<String> {
+    let secret = grant["access_token"].as_str().context("Invalid grant")?;
     ensure!(
         (1..=2560).contains(&secret.len()) && secret.bytes().all(|b| b.is_ascii_graphic()),
         "Invalid token"
@@ -497,7 +600,15 @@ async fn save(secret: &str) -> Result<String> {
         bail!("GitHub {code} · {reason}")
     }
     let user = s(&r.json::<Value>().await?, "login");
-    vault::write(&account_key(&user)?, &user, secret)?;
+    let mut value = grant.clone();
+    for key in ["expires_in", "refresh_token_expires_in"] {
+        if let Some(life) = value[key].as_u64() {
+            let left = life.saturating_sub(now().saturating_sub(received));
+            ensure!(left > 0, "Sign in again");
+            value[key] = json!(left);
+        }
+    }
+    renewal::save(&user, client_id, &value)?;
     vault::write("active", &user, &user)?;
     *QUOTA.lock().unwrap() = None;
     Ok(user)
@@ -509,7 +620,7 @@ pub async fn account(action: String, value: Option<String>) -> Result<Value, Str
         match action.as_str() {
             "list" => {}
             "add" => {
-                save(value).await?;
+                save("", &json!({"access_token":value}), now()).await?;
             }
             "select" => {
                 if value.is_empty() {
@@ -524,16 +635,22 @@ pub async fn account(action: String, value: Option<String>) -> Result<Value, Str
                 *QUOTA.lock().unwrap() = None;
             }
             "remove" => {
-                let key = account_key(value)?;
+                account_key(value)?;
                 if active()?.eq_ignore_ascii_case(value) {
                     vault::delete("active")?;
                     *QUOTA.lock().unwrap() = None;
                 }
-                vault::delete(&key)?;
+                renewal::remove(value)?;
             }
             _ => bail!("Unknown action"),
         }
-        Ok(json!({"users":vault::list()?,"active":active()?,"env":env_token().is_some()}))
+        let users = vault::list()?;
+        let mut sessions = serde_json::Map::new();
+        for login in &users {
+            let status = renewal::status(login).unwrap_or_else(|_| json!({"needsLogin":true}));
+            sessions.insert(login.clone(), status);
+        }
+        Ok(json!({"users":users,"active":active()?,"env":env_token().is_some(),"sessions":sessions,"oauthName":OAUTH_APP_NAME,"oauthClientId":OAUTH_CLIENT_ID}))
     }
     .await;
     result.map_err(|e| e.to_string())
@@ -546,6 +663,8 @@ struct Device {
     expires: u64,
     interval: u64,
     next: u64,
+    // A successful device grant is single-use. Retry /user without redeeming it again.
+    grant: Option<(Value, u64)>,
 }
 static DEVICE: tokio::sync::Mutex<Option<Device>> = tokio::sync::Mutex::const_new(None);
 async fn exchange(path: &str, fields: &[(&str, &str)]) -> Result<Value> {
@@ -583,15 +702,8 @@ pub async fn oauth(
                 return Ok(Value::Null);
             }
             "start" => {
-                let id = client_id.unwrap_or_default().trim().to_owned();
-                ensure!(
-                    (6..=100).contains(&id.len())
-                        && id
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)),
-                    "Invalid client ID"
-                );
-                let scope = if private == Some(true) { "repo" } else { "" };
+                let id = client_identity(client_id.as_deref())?;
+                let scope = if private == Some(true) { "repo offline_access" } else { "offline_access" };
                 let v = exchange("device/code", &[("client_id", &id), ("scope", scope)]).await?;
                 let code = s(&v, "device_code");
                 let user_code = s(&v, "user_code");
@@ -607,6 +719,7 @@ pub async fn oauth(
                     expires: now() + v["expires_in"].as_u64().unwrap_or(900).min(3600),
                     interval,
                     next: now() + interval,
+                    grant: None,
                 };
                 let data = pending(&d);
                 *device = Some(d);
@@ -625,6 +738,11 @@ pub async fn oauth(
             return Ok(pending(d));
         }
         d.next = now() + d.interval;
+        if let Some((grant, received)) = &d.grant {
+            let user = save(&d.client_id, grant, *received).await?;
+            *device = None;
+            return Ok(json!({"user":user}));
+        }
         let v = exchange(
             "oauth/access_token",
             &[
@@ -643,13 +761,25 @@ pub async fn oauth(
                     .min(900);
             }
             "" => {
-                let user = save(&s(&v, "access_token")).await?;
+                let grant = s(&v, "access_token");
+                if grant.is_empty() {
+                    *device = None;
+                    bail!("GitHub did not return a token")
+                }
+                let (grant, received) = d.grant.insert((v, now()));
+                let user = save(&d.client_id, grant, *received).await?;
                 *device = None;
                 return Ok(json!({"user":user}));
             }
             _ => {
                 *device = None;
-                bail!("GitHub OAuth · {error}")
+                let reason = match error.as_str() {
+                    "access_denied" => "access_denied",
+                    "expired_token" => "expired_token",
+                    "device_flow_disabled" => "device_flow_disabled",
+                    _ => "Sign in again",
+                };
+                bail!("GitHub OAuth · {reason}")
             }
         }
         d.next = now() + d.interval;
@@ -673,6 +803,7 @@ mod tests {
             expires,
             interval: 5,
             next: now() + 300,
+            grant: None,
         };
         *DEVICE.lock().await = Some(device(now() + 600));
         let status = oauth("poll".into(), None, None).await.unwrap();
@@ -683,6 +814,43 @@ mod tests {
         *DEVICE.lock().await = Some(device(now() - 1));
         assert!(oauth("poll".into(), None, None).await.unwrap_err().contains("expired"));
         assert!(DEVICE.lock().await.is_none());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn private_download_pins_identity_while_switching_accounts() -> Result<()> {
+        for login in ["north", "south"] {
+            vault::write(&account_key(login)?, login, &format!("test-{login}"))?;
+        }
+        let select = |login: &str| account("select".into(), Some(login.to_owned()));
+        let north = select("north").await.unwrap();
+        assert_eq!(north["active"], "north");
+        assert!(!north.to_string().contains("test-"));
+        let c = client()?;
+        SESSION.scope(identity()?, async {
+            assert_eq!(select("south").await.unwrap()["active"], "south");
+            let req = get(&c, "https://api.github.com/repos/a/b/releases/assets/19").await?.build()?;
+            assert_eq!(req.headers()["authorization"], "Bearer test-north");
+            assert_eq!(req.headers()["accept"], "application/octet-stream");
+            let public = get(&c, "https://github.com/a/b/releases/download/v1/a.zip").await?.build()?;
+            assert!(!public.headers().contains_key("authorization"));
+            Ok::<_, anyhow::Error>(())
+        }).await?;
+        assert_eq!(token().await?.as_deref(), Some("test-south"));
+        assert!(select("unknown").await.is_err());
+        assert_eq!(active()?, "south");
+        let after = account("remove".into(), Some("south".into())).await.unwrap();
+        assert_eq!(after["active"], "");
+        assert_eq!(after["users"], json!(["north"]));
+        vault::delete("account/north")?;
+        Ok(())
+    }
+
+    #[test]
+    fn public_registration_and_fork_override() -> Result<()> {
+        assert_eq!(client_identity(None)?, OAUTH_CLIENT_ID);
+        assert_eq!(client_identity(Some("  "))?, OAUTH_CLIENT_ID);
+        assert_eq!(client_identity(Some(" fork-app "))?, "fork-app");
+        assert!(client_identity(Some("bad/id")).is_err());
         Ok(())
     }
     #[test]
@@ -702,6 +870,19 @@ mod tests {
         }
         assert!(!valid_login("../active"));
         assert!(!valid_login("abc\0def"));
+    }
+    #[test]
+    fn successful_last_credit_starts_cooldown_and_preserves_reset() {
+        let mut q = Quota::default();
+        q.observe(60, 0, 200, "core", 100);
+        assert_eq!((q.until, q.reason.as_str()), (200, "primary"));
+        q.observe(60, 1, 200, "core", 101);
+        assert_eq!(q.remaining, 0);
+        q.observe(10, 0, 250, "search", 102);
+        assert_eq!(q.until, 200);
+        q.observe(60, 59, 400, "core", 201);
+        assert_eq!((q.until, q.remaining), (0, 59));
+        assert!(q.reason.is_empty());
     }
     #[test]
     fn classifies_quota_and_permissions() {

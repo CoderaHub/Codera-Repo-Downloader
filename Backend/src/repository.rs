@@ -8,7 +8,7 @@ use std::{
 use tokio::{process::Command, sync::oneshot};
 
 async fn get_json(c: &Client, key: &str) -> Result<Value> {
-    let request = accounts::get(c, &format!("https://api.github.com/{key}"))?;
+    let request = accounts::get(c, &format!("https://api.github.com/{key}")).await?;
     accounts::json_request(request, key).await
 }
 
@@ -53,7 +53,7 @@ pub(crate) async fn repositories(owners: &str) -> Result<Vec<String>> {
         let key = if info["type"] == "Organization" {
             format!("orgs/{user}/repos?type=all")
         } else {
-            if me.is_none() && accounts::has_token()? {
+            if me.is_none() && accounts::has_token().await? {
                 me = Some(s(&get_json(&c, "user").await?, "login"));
             }
             if me
@@ -210,11 +210,11 @@ fn page_hashes(dir: &Path, count: usize) -> Result<BTreeMap<String, String>> {
 
 async fn raw(c: &Client, url: &str, blob: bool, missing_ok: bool) -> Result<reqwest::Response> {
     for attempt in 0..4 {
-        let mut request = accounts::get(c, url)?;
+        let mut request = accounts::get(c, url).await?;
         if blob {
             request = request.header("Accept", "application/vnd.github.raw+json")
         }
-        let response = match request.send().await {
+        let response = match accounts::send(request).await {
             Ok(response) => response,
             Err(_) if attempt < 3 => {
                 tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
@@ -446,7 +446,7 @@ async fn git(root: &Path, args: &[&str]) -> Result<()> {
             "-c",
             "gc.auto=0",
         ]);
-    if let Some(header) = accounts::git_header()? {
+    if let Some(header) = accounts::git_header().await? {
         cmd.env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", "http.https://github.com/.extraheader")
             .env("GIT_CONFIG_VALUE_0", header);

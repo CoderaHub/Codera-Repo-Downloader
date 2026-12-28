@@ -74,6 +74,9 @@ fn client() -> Result<Client> {
 }
 fn official(u: &Url) -> bool {
     u.scheme() == "https"
+        && u.port().is_none()
+        && u.username().is_empty()
+        && u.password().is_none()
         && matches!(
             u.host_str(),
             Some(
@@ -87,7 +90,7 @@ fn official(u: &Url) -> bool {
         )
 }
 async fn api(c: &Client, key: &str) -> Result<Value> {
-    let req = accounts::get(c, &format!("https://api.github.com/repos/{key}"))?;
+    let req = accounts::get(c, &format!("https://api.github.com/repos/{key}")).await?;
     api_request(req, key).await
 }
 async fn api_request(req: reqwest::RequestBuilder, key: &str) -> Result<Value> {
@@ -775,8 +778,8 @@ async fn download_release(
                 (*a).clone(),
                 folder.join(&a.name),
             );
-            tasks.spawn(async move{let d=fetch(&app,&c,&j,&a,&path,lanes,limit).await.map_err(|e|{
- let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":"failed","rate":0,"wait":0,"size":a.size,"done":0}));e})?;Ok::<_,anyhow::Error>((a,d,path.metadata()?.len()))});
+            tasks.spawn(accounts::SESSION.scope(accounts::identity()?, async move{let d=fetch(&app,&c,&j,&a,&path,lanes,limit).await.map_err(|e|{
+ let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":"failed","rate":0,"wait":0,"size":a.size,"done":0}));e})?;Ok::<_,anyhow::Error>((a,d,path.metadata()?.len()))}));
         }
         let Some(x) = tasks.join_next().await else {
             break;
@@ -986,7 +989,10 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         row["packing"] = saved["packing"].clone();
     }
     save(app, &j.id, &row)?;
-    let result = download_release(app, j, &root, &folder, &mut row).await;
+    let result = match accounts::identity() {
+        Ok(login) => accounts::SESSION.scope(login, download_release(app, j, &root, &folder, &mut row)).await,
+        Err(e) => Err(e),
+    };
     match &result {
         Ok(data) => {
             if let Some(fields) = row.as_object_mut() {
@@ -1168,6 +1174,7 @@ fn main() {
         .manage(Control::default())
         .manage(removal::Active::default())
         .setup(|app| {
+            if !smoke_mode() { accounts::start_renewal(); }
             if app.config().plugins.0.contains_key("updater") {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;

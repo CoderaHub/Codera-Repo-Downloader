@@ -33,7 +33,7 @@ fn valid_range(line: &str, start: u64, end: u64, total: u64) -> bool {
     line == format!("bytes {start}-{end}/{total}") && start <= end && end < total
 }
 async fn slice(c: Client, url: String, start: u64, end: u64, total: u64) -> Result<Vec<u8>> {
-    let r = accounts::get(&c, &url)?
+    let r = accounts::get(&c, &url).await?
         .header("Range", format!("bytes={start}-{end}"))
         .send()
         .await?;
@@ -114,7 +114,10 @@ async fn transfer(
     let mut failures = 0u32;
     let mut corrupt = 0;
     let mut concurrency = lanes;
-    let mut split = lanes > 1 && limit == 0 && a.size >= 8 * 1024 * 1024 && !a.digest.is_empty();
+    // Each API range request consumes quota and obtains a fresh signed redirect.
+    // Stream once, requesting a range only to recover a broken transfer.
+    let mut split = lanes > 1 && limit == 0 && a.size >= 8 * 1024 * 1024
+        && !a.digest.is_empty() && Url::parse(&a.url)?.host_str() != Some("api.github.com");
     loop {
         ensure!(!part.is_symlink() && !tag.is_symlink(), "Unsafe partial");
         let mut pos = part.metadata().map(|m| m.len()).unwrap_or_default();
@@ -129,14 +132,14 @@ async fn transfer(
                 }
                 let mut stream = None;
                 if !split {
-                    let mut req = accounts::get(c, &a.url)?;
+                    let mut req = accounts::get(c, &a.url).await?;
                     if pos > 0 {
                         req = req.header("Range", format!("bytes={pos}-"));
                         if !validator.is_empty() {
                             req = req.header("If-Range", &validator)
                         }
                     }
-                    let r = req.send().await?;
+                    let r = accounts::send(req).await?;
                     if r.status() == 416 && pos > 0 {
                         fs::remove_file(&part)?;
                         bail!("retry range")

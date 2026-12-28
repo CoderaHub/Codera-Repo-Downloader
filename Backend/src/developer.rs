@@ -302,7 +302,7 @@ pub async fn github(
 ) -> Result<Value, String> {
     let result: Result<Value> = async {
         let req = plan(&repo, &operation, &data)?;
-        let secret = accounts::token()?;
+        let secret = accounts::token().await?;
         if req.method == "GET" || req.method == "LIST" {
             let text = run(&req, secret.as_deref()).await?;
             let command = if req.method == "LIST" {
