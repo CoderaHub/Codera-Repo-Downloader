@@ -83,6 +83,13 @@ try{
  npm.cmd run build
  if($LASTEXITCODE){throw 'Frontend build failed'}
  if($Mode -in 'Check','CheckLocal'){
+ # The online suite can stay open while GitHub waits for a quota reset.
+ # Link a separate local test harness in the same Cargo cache on Windows.
+ if($Mode -eq 'CheckLocal'){
+   $manifest=Join-Path $work 'src-tauri\Cargo.toml'
+   $localBin="[[bin]]" + [Environment]::NewLine + "name = 'github-release-archivist-local-tests'" + [Environment]::NewLine + "path = 'src/main.rs'"
+   [IO.File]::AppendAllText($manifest,[Environment]::NewLine + $localBin + [Environment]::NewLine)
+ }
  $testArgs = @('test','--offline','--locked','--manifest-path','src-tauri/Cargo.toml')
  if($Mode -eq 'Check'){ $testArgs += @('--','--include-ignored') }
  cargo @testArgs
