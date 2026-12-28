@@ -51,7 +51,8 @@ pub(super) fn cleanup(folder: &Path, hashes: &Hashes) -> Result<()> {
             .get(&name)
             .context("Unrelated file in release folder")?;
         ensure!(
-            present(&path, false)? && &hash(fs::File::open(&path)?)?.1 == digest,
+            present(&path, false)?
+                && &hash(archives::buffered(fs::File::open(&path)?))?.1 == digest,
             "Changed input retained: {name}"
         );
         paths.push(path);
@@ -175,6 +176,29 @@ impl Checkpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_inputs_are_kept_even_when_compression_succeeds() -> Result<()> {
+        let root = new_dir(&std::env::temp_dir(), "pack-changed")?;
+        let folder = new_dir(&root, "demo")?;
+        let one = folder.join("first.txt");
+        let two = folder.join("second.AppImage");
+        put(one.clone(), "original")?;
+        put(two.clone(), "unchanged")?;
+        let before = inventory(&folder)?;
+        fs::write(&two, "modified")?;
+        let stage = root.join(".stage.zip");
+        assert!(pack(&folder, "zip", false, false, &before, &stage).is_err());
+        assert!(!stage.exists() && !root.join("demo.zip").exists());
+        assert!(cleanup(&folder, &before).is_err());
+        assert_eq!(fs::read_to_string(&one)?, "original");
+        assert_eq!(fs::read_to_string(&two)?, "modified");
+        fs::remove_file(one)?;
+        fs::remove_file(two)?;
+        fs::remove_dir(folder)?;
+        fs::remove_dir(root)?;
+        Ok(())
+    }
 
     #[test]
     fn restart_before_and_after_archive_rename() -> Result<()> {

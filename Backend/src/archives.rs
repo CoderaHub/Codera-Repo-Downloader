@@ -12,7 +12,9 @@ pub fn extension(engine: &str) -> &str {
         _ => "zip",
     }
 }
-pub fn stored(key: &str) -> bool {
+const BUFFER: usize = 256 * 1024;
+
+fn packed_extension(key: &str) -> bool {
     matches!(
         Path::new(key)
             .extension()
@@ -26,14 +28,100 @@ pub fn stored(key: &str) -> bool {
             | "xz"
             | "rar"
             | "zst"
+            | "zstd"
+            | "lz4"
+            | "lzma"
+            | "tgz"
+            | "txz"
+            | "tbz"
+            | "tbz2"
+            | "bz2"
+            | "cab"
             | "msi"
             | "msix"
+            | "msixbundle"
+            | "appx"
+            | "appxbundle"
+            | "nupkg"
             | "apk"
+            | "aab"
+            | "ipa"
+            | "jar"
+            | "war"
+            | "whl"
+            | "xpi"
+            | "vsix"
             | "dmg"
-            | "bz2"
+            | "deb"
+            | "rpm"
+            | "appimage"
+            | "snap"
             | "png"
             | "jpg"
+            | "jpeg"
+            | "webp"
+            | "avif"
+            | "mp3"
+            | "mp4"
+            | "flac"
+            | "webm"
     )
+}
+
+pub(super) fn buffered(file: fs::File) -> BufReader<fs::File> {
+    BufReader::with_capacity(BUFFER, file)
+}
+
+// Large self-extracting packages often have an uncompressed bootstrap stub.
+// Probe only 48 KiB of the payload and always rewind before handing the same
+// input to the encoder. A misclassification affects size only, never integrity.
+pub(super) fn store_file(
+    key: &str,
+    file: &mut (impl Read + std::io::Seek),
+    size: u64,
+) -> Result<bool> {
+    if packed_extension(key) {
+        return Ok(true);
+    }
+    if size < 4 * 1024 * 1024
+        || !matches!(
+            Path::new(key)
+                .extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str(),
+            "exe" | "bin" | "run" | "pkg" | "iso" | "img" | "dat"
+        )
+    {
+        return Ok(false);
+    }
+    let mut sample = [0u8; 16 * 1024];
+    let mut probe = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    for quarter in 1..=3 {
+        file.seek(std::io::SeekFrom::Start(size / 4 * quarter))?;
+        file.read_exact(&mut sample)?;
+        probe.write_all(&sample)?;
+    }
+    file.rewind()?;
+    let compressed = probe.finish()?.len();
+    Ok(compressed * 100 >= sample.len() * 3 * 99)
+}
+
+// Tar applies one compression policy to the entire stream. Spend less CPU
+// only when almost all bytes belong to already compressed package formats.
+fn mostly_packed(folder: &Path, files: &Files) -> Result<bool> {
+    let mut packed = 0u64;
+    let mut other = 0u64;
+    for key in files.keys() {
+        let len = folder.join(key).metadata()?.len();
+        if packed_extension(key) {
+            packed = packed.saturating_add(len);
+        } else {
+            other = other.saturating_add(len);
+        }
+    }
+    Ok(packed >= 8 * 1024 * 1024 && other <= packed / 100)
 }
 pub fn special(path: &Path) -> bool {
     matches!(
@@ -52,7 +140,7 @@ pub async fn compression_slot(eco: bool) -> Result<tokio::sync::SemaphorePermit<
     Ok(SLOTS.acquire_many(if eco { 2 } else { 1 }).await?)
 }
 pub fn create(path: &Path, folder: &Path, files: &Files, flat: bool, eco: bool) -> Result<()> {
-    let mut output = BufWriter::with_capacity(262144, fs::File::create_new(path)?);
+    let mut output = BufWriter::with_capacity(BUFFER, fs::File::create_new(path)?);
     let name = |k: &str| {
         if flat {
             k.to_owned()
@@ -64,20 +152,23 @@ pub fn create(path: &Path, folder: &Path, files: &Files, flat: bool, eco: bool) 
         let mut ar = ArchiveWriter::new(&mut output)?;
         for key in files.keys() {
             // Recompressing an existing Zip is costly and seldom reduces its size.
-            let method = if stored(key) {
+            let src = folder.join(key);
+            let mut file = fs::File::open(&src)?;
+            let size = file.metadata()?.len();
+            let method = if store_file(key, &mut file, size)? {
                 sevenz_rust2::EncoderConfiguration::new(sevenz_rust2::EncoderMethod::COPY)
             } else {
                 Lzma2Options::from_level(if eco { 0 } else { 2 }).into()
             };
             ar.set_content_methods(vec![method]);
-            let src = folder.join(key);
             ar.push_archive_entry(
                 ArchiveEntry::from_path(&src, name(key)),
-                Some(BufReader::new(fs::File::open(src)?)),
+                Some(buffered(file)),
             )?;
         }
         ar.finish()?;
     } else {
+        let packed = mostly_packed(folder, files)?;
         let write = |writer: &mut dyn Write| -> Result<()> {
             let mut tar = tar::Builder::new(writer);
             for key in files.keys() {
@@ -89,14 +180,20 @@ pub fn create(path: &Path, folder: &Path, files: &Files, flat: bool, eco: bool) 
         if path.extension().is_some_and(|x| x == "gz") {
             let mut z = flate2::write::GzEncoder::new(
                 &mut output,
-                flate2::Compression::new(if eco { 1 } else { 5 }),
+                flate2::Compression::new(if packed {
+                    0
+                } else if eco {
+                    1
+                } else {
+                    5
+                }),
             );
             write(&mut z)?;
             z.finish()?;
         } else {
             let mut z = lzma_rust2::XzWriter::new(
                 &mut output,
-                lzma_rust2::XzOptions::with_preset(if eco { 0 } else { 2 }),
+                lzma_rust2::XzOptions::with_preset(if eco || packed { 0 } else { 2 }),
             )?;
             write(&mut z)?;
             z.finish()?;
@@ -143,7 +240,7 @@ pub(super) fn inspect(path: &Path) -> Result<(Files, String, bool)> {
         );
         Ok(())
     };
-    let src = BufReader::new(fs::File::open(path)?);
+    let src = buffered(fs::File::open(path)?);
     if path.extension().is_some_and(|x| x == "7z") {
         let mut archive = ArchiveReader::new(src, Password::empty())?;
         archive.for_each_entries(|e, r| {
@@ -172,4 +269,52 @@ pub(super) fn inspect(path: &Path) -> Result<(Files, String, bool)> {
     }
     ensure!(!files.is_empty(), "Empty archive");
     Ok((files, manifest, flat.unwrap_or_default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_release_formats_avoid_recompression() {
+        for name in [
+            "x.AppImage",
+            "linux.DEB",
+            "a.nupkg",
+            "b.vsix",
+            "x.rpm",
+            "y.tar.zst",
+            "app.msixbundle",
+        ] {
+            assert!(packed_extension(name), "{name}");
+        }
+        for name in [
+            "data.tar",
+            "notes.md",
+            "Manifest.json",
+            "source.zip.txt",
+            "app.exe",
+        ] {
+            assert!(!packed_extension(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn installer_probe_preserves_all_input_and_distinguishes_compressible_data() -> Result<()> {
+        let size = 4 * 1024 * 1024;
+        let mut file = std::io::Cursor::new(vec![0u8; size]);
+        assert!(!store_file("setup.exe", &mut file, size as u64)?);
+        assert_eq!(file.position(), 0);
+        let mut state = 1u32;
+        for byte in file.get_mut().iter_mut().skip(4096) {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            *byte = state as u8;
+        }
+        assert!(store_file("installer.EXE", &mut file, size as u64)?);
+        assert_eq!(file.position(), 0);
+        assert_eq!(hash(&mut file)?.0, size as u64);
+        Ok(())
+    }
 }

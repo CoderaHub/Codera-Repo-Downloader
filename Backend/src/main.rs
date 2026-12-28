@@ -310,9 +310,11 @@ fn pack(
         ));
         for key in map.keys() {
             let mut src = fs::File::open(folder.join(key))?;
-            let stored = archives::stored(key);
+            let size = src.metadata()?.len();
+            let stored = archives::store_file(key, &mut src, size)?;
+            let mut src = archives::buffered(src);
             let options = zip::write::SimpleFileOptions::default()
-                .large_file(needs_zip64(src.metadata()?.len(), stored));
+                .large_file(needs_zip64(size, stored));
             z.start_file(
                 if flat {
                     key.clone()
