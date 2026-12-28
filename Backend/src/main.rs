@@ -101,129 +101,9 @@ fn segment(tag: &str) -> String {
     u.path_segments_mut().unwrap().push(tag);
     u.path()[1..].into()
 }
+mod analysis;
 async fn inspect(input: &str, dir: &str) -> Result<Project> {
-    let input = input.trim().trim_end_matches('/');
-    let (base, requested) = input
-        .split_once("/releases/tag/")
-        .map(|(base, tag)| (base, Some(tag)))
-        .unwrap_or((input, None));
-    let repo = repository(base)?;
-    let c = client()?;
-    let info = api(&c, &repo).await?;
-    let branch = s(&info, "default_branch");
-    let home = s(&info, "homepage");
-    let latest = api(&c, &format!("{repo}/releases/latest"))
-        .await
-        .map(|v| s(&v, "tag_name"))
-        .unwrap_or_default();
-    let mut releases = vec![];
-    for page in 1.. {
-        let rows = api(&c, &format!("{repo}/releases?per_page=100&page={page}")).await?;
-        let rows = rows.as_array().context("Missing releases")?;
-        for v in rows.iter().filter(|v| v["draft"] == false) {
-            let tag = s(v, "tag_name");
-            if requested.is_some_and(|t| t != tag && t != segment(&tag)) {
-                continue;
-            }
-            let mut assets = v["assets"].as_array().context("Missing assets")?.clone();
-            if assets.len() >= 30 {
-                assets.clear();
-                for index in 1.. {
-                    let response = api(
-                        &c,
-                        &format!(
-                            "{repo}/releases/{}/assets?per_page=100&page={index}",
-                            v["id"]
-                        ),
-                    )
-                    .await?;
-                    let page = response.as_array().context("Invalid assets page")?;
-                    assets.extend(page.iter().cloned());
-                    if page.len() < 100 {
-                        break;
-                    }
-                }
-            }
-            let mut files: Vec<_> = assets
-                .iter()
-                .map(|a| Asset {
-                    name: s(a, "name"),
-                    url: s(
-                        a,
-                        if info["private"] == true {
-                            "url"
-                        } else {
-                            "browser_download_url"
-                        },
-                    ),
-                    size: a["size"].as_u64().unwrap_or(0),
-                    digest: s(a, "digest"),
-                    source: false,
-                    selected: false,
-                })
-                .collect();
-            files.push(Asset {
-                name: format!("Source-{}.zip", safe(&tag)),
-                url: format!(
-                    "https://api.github.com/repos/{repo}/zipball/{}",
-                    segment(&tag)
-                ),
-                size: 0,
-                digest: String::new(),
-                source: true,
-                selected: false,
-            });
-            releases.push(Release {
-                direct: false,
-                latest: tag == latest,
-                tag,
-                date: s(v, "published_at"),
-                pre: v["prerelease"] == true,
-                body: s(v, "body"),
-                files,
-            })
-        }
-        if rows.len() < 100 {
-            break;
-        }
-    }
-    releases.sort_by(|a, b| b.date.cmp(&a.date));
-    if releases.is_empty() {
-        let head = api(&c, &format!("{repo}/commits/{}", segment(&branch))).await?;
-        let sha = s(&head, "sha");
-        ensure!(!sha.is_empty(), "No source snapshot");
-        releases.push(Release {
-            direct: false,
-            tag: "no-published-release".into(),
-            date: s(&head["commit"]["committer"], "date"),
-            pre: false,
-            latest: false,
-            body: format!("Source snapshot · {branch} · {sha}"),
-            files: vec![Asset {
-                name: "Source.zip".into(),
-                url: format!("https://api.github.com/repos/{repo}/zipball/{sha}"),
-                size: 0,
-                digest: String::new(),
-                source: true,
-                selected: false,
-            }],
-        })
-    }
-    if let Some(tag) = requested {
-        releases.retain(|r| r.tag == tag || segment(&r.tag) == tag);
-        ensure!(!releases.is_empty(), "Unknown release tag");
-    }
-    let existing = fs::read_dir(dir)?
-        .filter_map(|x| x.ok().map(|f| f.file_name().to_string_lossy().to_string()))
-        .collect();
-    Ok(Project {
-        repo,
-        branch,
-        home,
-        releases,
-        free: fs2::available_space(dir)?,
-        existing,
-    })
+    analysis::inspect(input, dir, false).await
 }
 fn safe(name: &str) -> String {
     let cleaned: String = name
@@ -709,10 +589,12 @@ async fn download_release(
     } else {
         format!("{url}/releases/tag/{}", segment(&r.tag))
     };
-    let sha = if r.direct {
+    let sha = if r.direct || !j.docs {
         "Unavailable".into()
     } else if snapshot {
         r.files[0].url.split('/').last().unwrap().into()
+    } else if accounts::skip_optional_request() {
+        "Unavailable".into()
     } else {
         tokio::time::timeout(
             Duration::from_secs(6),
@@ -1054,13 +936,13 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     result
 }
 #[tauri::command]
-async fn analyze(repo: String, dir: String) -> Result<Project, String> {
+async fn analyze(repo: String, dir: String, latest_only: Option<bool>) -> Result<Project, String> {
     if repo.contains("/releases/download/") {
         return direct::inspect_asset(repo.trim(), &dir).await.map_err(|e| format!("{e:#}"));
     }
     // A manual preview must not trap the UI behind an hour-long quota wait.
     // Downloads and scheduled background tasks retain their automatic retries.
-    let work = inspect(&repo, &dir);
+    let work = analysis::inspect(&repo, &dir, latest_only.unwrap_or(false));
     tokio::pin!(work);
     loop {
         tokio::select! {

@@ -103,6 +103,7 @@ type Rel = {
   files: FileRow[];
 };
 type Plan = {
+  latestOnly?: boolean;
   repo: string;
   home: string;
   branch: string;
@@ -160,6 +161,8 @@ type Job = Config & {
   repo: string;
 };
 type Row = {
+  hiddenLibrary?: boolean;
+  hiddenHistory?: boolean;
   job: Job;
   state: string;
   time: number;
@@ -269,6 +272,15 @@ function select(p: Plan, c: Config, rows: Row[]) {
   const enabled = (r: Rel) => (r.pre ? c.pre : c.includeStable !== false);
   const eligible = p.releases.filter(enabled);
   const stable = eligible.find((r) => !r.pre);
+  const recent = new Set(eligible.slice(0, Math.max(0, c.last)));
+  const archived = new Map<string, Set<string>>();
+  const identity = (f: FileRow) => JSON.stringify([f.name, f.size, f.digest, f.url]);
+  if (c.skip) for (const h of rows) {
+    if (h.hiddenLibrary || h.state !== "done" || h.job.repo.toLowerCase() !== p.repo.toLowerCase() || h.job.dir !== c.dir) continue;
+    const files = archived.get(h.job.r.tag) ?? new Set<string>();
+    for (const f of h.job.r.files) if (f.selected) files.add(identity(f));
+    archived.set(h.job.r.tag, files);
+  }
   return {
     ...p,
     releases: p.releases.map((r) => {
@@ -282,7 +294,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
               r !== eligible[0],
               r === eligible[0],
               r.latest,
-              eligible.indexOf(r) < c.last,
+              recent.has(r),
               r === stable,
               false,
             ][c.range];
@@ -293,19 +305,13 @@ function select(p: Plan, c: Config, rows: Row[]) {
         (!c.until || date <= c.until) &&
         (!c.min || v.localeCompare(c.min, "en", { numeric: true }) >= 0) &&
         (!c.max || v.localeCompare(c.max, "en", { numeric: true }) <= 0);
-      const known = rows.filter(
-        (h) =>
-          h.state === "done" &&
-          h.job.repo === p.repo &&
-          h.job.r.tag === r.tag &&
-          h.job.dir === c.dir,
-      );
+      const known = archived.get(r.tag);
+      const systems = platforms(c, r.pre);
       return {
         ...r,
         files: r.files.map((a) => {
           const n = a.name,
             kind = classify(a);
-          const systems = platforms(c, r.pre);
           const os = systems.some(
             (system) =>
               system === "all" ||
@@ -340,18 +346,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
                 ? a.source
                 : types.includes(kind) &&
                   (a.source || ["hash", "sig"].includes(kind) || (os && arch));
-          const done =
-            c.skip &&
-            known.some((h) =>
-              h.job.r.files.some(
-                (f) =>
-                  f.selected &&
-                  f.name === n &&
-                  f.size === a.size &&
-                  f.digest === a.digest &&
-                  f.url === a.url,
-              ),
-            );
+          const done = known?.has(identity(a)) ?? false;
           return {
             ...a,
             selected: r.direct ? !done : !!(
@@ -460,6 +455,11 @@ function App() {
     if (v.parallel !== undefined)
       v.parallel = Math.min(6, Math.max(1, v.parallel));
     set((s) => ({ cfg: { ...s.cfg, ...v } }));
+    if (plan?.latestOnly && v.profile !== undefined && v.profile >= 2) {
+      show(undefined);
+      note(l("Analyze again to load all releases.", "أعد التحليل لجلب كل الإصدارات.", "Повторите анализ для загрузки всех релизов."));
+      return;
+    }
     if (
       plan &&
       Object.keys(v).some(
@@ -728,18 +728,28 @@ function App() {
   }, [hist.isSuccess, hist.error]);
   const rows = hist.data || [];
   useEffect(() => {
+    const resetPreview = () => show(undefined);
+    window.addEventListener("archivist-identity", resetPreview);
     const failure = (e: Event) => note((e as CustomEvent).detail);
     window.addEventListener("journal-error", failure);
-    return () => window.removeEventListener("journal-error", failure);
+    return () => {
+      window.removeEventListener("archivist-identity", resetPreview);
+      window.removeEventListener("journal-error", failure);
+    };
   }, []);
   const orphaned = rows.filter(
     (row) => row.state === "active" && !queue.some((j) => j.id === row.job.id),
   );
 
   const analyze = useMutation({
-    mutationFn: async () =>
-      invoke<Plan>("analyze", { repo: repo.trim(), dir: c.dir }),
-    onSuccess: (p) => {
+    mutationFn: async () => {
+      const input = repo.trim(), dir = c.dir, latestOnly = c.profile < 2;
+      const p = await invoke<Plan>("analyze", { repo: input, dir, latestOnly });
+      return { p, input, dir, latestOnly };
+    },
+    onSuccess: ({ p, input, dir, latestOnly }) => {
+      if (repo.trim() !== input || c.dir !== dir || (latestOnly && c.profile >= 2)) return;
+      p.latestOnly = latestOnly;
       try {
         showMore(25);
         show(select(p, c, rows));
@@ -1470,7 +1480,7 @@ function App() {
           if (e.profile && !Object.hasOwn(profiles, e.profile))
             throw Error("Unknown preset");
           const cfg = e.profile ? { ...defaults, ...profiles[e.profile] } : c;
-          const p = await invoke<Plan>("analyze", { repo, dir: cfg.dir });
+          const p = await invoke<Plan>("analyze", { repo, dir: cfg.dir, latestOnly: cfg.profile < 2 });
           enqueue(select(p, cfg, rows), cfg, ar);
         } catch (e) {
           errors.push("#" + (index + 1) + " · " + String(e));

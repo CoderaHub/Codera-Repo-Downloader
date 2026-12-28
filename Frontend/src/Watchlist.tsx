@@ -484,7 +484,7 @@ export function Watchlist(props: Props) {
       } else {
         const plan =
           preloaded ??
-          (await invoke<Plan>("analyze", { repo: id, dir: config.dir }));
+          (await invoke<Plan>("analyze", { repo: id, dir: config.dir, latestOnly: config.profile < 2 }));
         if (store.getState().watched[id] !== config) return;
         const c = { ...defaults, ...config, skip: true };
         const local = localReleases(id, c.dir, latest.current.rows);
@@ -571,6 +571,13 @@ export function Watchlist(props: Props) {
         }
       }
     } catch (e) {
+      const reset = /^quota-until:(\d+)$/.exec(String(e));
+      if (reset) {
+        const at = Number(reset[1]) * 1000;
+        summary(id, { error: l("GitHub quota resets", "تتجدد حصة GitHub", "Сброс лимита GitHub") + " · " + new Date(at).toLocaleString(language) });
+        update(id, { checked: Date.now(), retryAfter: at + 1000 });
+        return;
+      }
       summary(id, { error: String(e) });
       // An offline check must not postpone the next attempt for an entire month.
       const retry = Number(/retry after (\d+)s/i.exec(String(e))?.[1] ?? 0);
@@ -725,6 +732,7 @@ export function Watchlist(props: Props) {
               const plan = await invoke<Plan>("analyze", {
                 repo: repoInput.trim(),
                 dir: config.dir,
+                latestOnly: config.profile < 2,
               });
               const current = store.getState().watched;
               const existing = Object.keys(current).find(
