@@ -944,12 +944,18 @@ async fn analyze(repo: String, dir: String, latest_only: Option<bool>) -> Result
     }
     // A manual preview must not trap the UI behind an hour-long quota wait.
     // Downloads and scheduled background tasks retain their automatic retries.
-    let work = analysis::inspect(&repo, &dir, latest_only.unwrap_or(false));
+    let owner = accounts::identity().map_err(|e| e.to_string())?;
+    let work = accounts::MANUAL_PREVIEW.scope((),
+        analysis::inspect(&repo, &dir, latest_only.unwrap_or(false)),
+    );
     tokio::pin!(work);
     loop {
         tokio::select! {
             result = &mut work => return result.map_err(|e| format!("{e:#}")),
             _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                if accounts::identity().as_ref().ok() != Some(&owner) {
+                    return Err("Account changed. Analyze the repository again.".into());
+                }
                 if let Some(until) = accounts::long_wait() {
                     return Err(format!("quota-until:{until}"));
                 }

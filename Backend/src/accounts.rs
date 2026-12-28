@@ -263,6 +263,19 @@ fn env_token() -> Option<String> {
 tokio::task_local! {
     pub(super) static SESSION: String;
 }
+tokio::task_local! {
+    pub(super) static MANUAL_PREVIEW: ();
+}
+
+// Decide at the point of waiting. Switching accounts clears the shared quota
+// and must never leave a manual preview asleep on the old account's timer.
+fn quota_delay(until: u64, at: u64) -> Result<u64> {
+    let wait = until.saturating_sub(at).min(86400);
+    if wait > 0 && MANUAL_PREVIEW.try_with(|_| ()).is_ok() {
+        bail!("quota-until:{until}");
+    }
+    Ok(wait)
+}
 pub(super) fn identity() -> Result<String> {
     SESSION.try_with(Clone::clone).map_or_else(|_| active(), Ok)
 }
@@ -504,7 +517,7 @@ pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, 
     for attempt in 0..5u32 {
         if github {
             let until = QUOTA.lock().unwrap().as_ref().map_or(0, |q| q.until);
-            let wait = until.saturating_sub(now()).min(86400);
+            let wait = quota_delay(until, now())?;
             if wait > 0 {
                 tokio::time::sleep(Duration::from_secs(wait)).await;
             }
@@ -528,7 +541,10 @@ pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, 
         let delay = super::transfer::rate_delay(&r);
         let (reason, limit) = problem(r, attempt).await;
         let wait = match limit {
-            Some(w) => w,
+            Some(w) => {
+                let at = now();
+                quota_delay(at.saturating_add(w), at)?
+            }
             None if matches!(code, 408 | 425 | 500..=599) => {
                 delay.unwrap_or(1 << attempt).clamp(1, 86400)
             }
@@ -549,15 +565,18 @@ pub async fn limits(refresh: bool) -> Result<Value, String> {
         if !refresh || snapshot.until > now() {
             return Ok(json!(snapshot));
         }
-        let r = send(get(&client()?, "https://api.github.com/rate_limit").await?).await?;
+        let owner = active()?;
+        let req = SESSION.scope(owner.clone(), get(&client()?, "https://api.github.com/rate_limit")).await?;
+        let r = SESSION.scope(owner.clone(), send(req)).await?;
+        ensure!(active()? == owner, "Account changed");
         if !r.status().is_success() {
             let code = r.status().as_u16();
-            let (reason, wait) = problem(r, 0).await;
+            let (reason, wait) = SESSION.scope(owner.clone(), problem(r, 0)).await;
             if wait.is_none() {
                 bail!("GitHub {code} · {reason}")
             }
         } else {
-            update_quota(&r, None, "");
+            SESSION.sync_scope(owner.clone(), || update_quota(&r, None, ""));
             let data = r.json::<Value>().await?;
             let core = &data["resources"]["core"];
             if let (Some(limit), Some(remaining), Some(reset)) = (
@@ -566,6 +585,7 @@ pub async fn limits(refresh: bool) -> Result<Value, String> {
                 core["reset"].as_u64(),
             ) {
                 let mut q = QUOTA.lock().unwrap();
+                ensure!(active()? == owner, "Account changed");
                 q.get_or_insert_with(Default::default)
                     .observe(limit, remaining, reset, "core", now());
             }
@@ -883,6 +903,15 @@ mod tests {
         q.observe(60, 59, 400, "core", 201);
         assert_eq!((q.until, q.remaining), (0, 59));
         assert!(q.reason.is_empty());
+    }
+    #[tokio::test]
+    async fn manual_preview_never_inherits_an_accounts_sleep_timer() {
+        MANUAL_PREVIEW.scope((), async {
+            assert_eq!(quota_delay(101, 100).unwrap_err().to_string(), "quota-until:101");
+            assert_eq!(quota_delay(3600, 100).unwrap_err().to_string(), "quota-until:3600");
+            assert_eq!(quota_delay(100, 100).unwrap(), 0);
+        }).await;
+        assert_eq!(quota_delay(3600, 100).unwrap(), 3500);
     }
     #[test]
     fn classifies_quota_and_permissions() {

@@ -732,7 +732,12 @@ function App() {
   const historyRows = React.useMemo(() => rows.filter((r) => !r.hiddenHistory), [rows]);
   const libraryRows = React.useMemo(() => rows.filter((r) => !r.hiddenLibrary), [rows]);
   useEffect(() => {
-    const resetPreview = () => show(undefined);
+    const resetPreview = () => {
+      ++previewRevision.current;
+      analyze.reset();
+      show(undefined);
+      note("");
+    };
     window.addEventListener("archivist-identity", resetPreview);
     const failure = (e: Event) => note((e as CustomEvent).detail);
     window.addEventListener("journal-error", failure);
@@ -745,13 +750,15 @@ function App() {
     (row) => row.state === "active" && !queue.some((j) => j.id === row.job.id),
   );
 
+  const previewRevision = useRef(0);
   const analyze = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_revision: number) => {
       const input = repo.trim(), dir = c.dir, latestOnly = c.profile < 2;
       const p = await invoke<Plan>("analyze", { repo: input, dir, latestOnly });
       return { p, input, dir, latestOnly };
     },
-    onSuccess: ({ p, input, dir, latestOnly }) => {
+    onSuccess: ({ p, input, dir, latestOnly }, revision) => {
+      if (revision !== previewRevision.current) return;
       if (repo.trim() !== input || c.dir !== dir || (latestOnly && c.profile >= 2)) return;
       p.latestOnly = latestOnly;
       try {
@@ -763,7 +770,8 @@ function App() {
       }
       note("");
     },
-    onError: (e) => {
+    onError: (e, revision) => {
+      if (revision !== previewRevision.current) return;
       const quota = /^quota-until:(\d+)$/.exec(String(e));
       if (!quota) return note(String(e));
       const reset = new Date(Number(quota[1]) * 1000).toLocaleString(i.language);
@@ -1822,7 +1830,7 @@ function App() {
                           repo.trim() &&
                           !analyze.isPending
                         )
-                          analyze.mutate();
+                          analyze.mutate(++previewRevision.current);
                       }}
                       value={repo}
                       onChange={(e) => {
@@ -1852,7 +1860,7 @@ function App() {
                     disabled={!repo || analyze.isPending}
                     onClick={() => {
                       show(undefined);
-                      analyze.mutate();
+                      analyze.mutate(++previewRevision.current);
                     }}
                   >
                     <Search size={17} />
