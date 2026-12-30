@@ -2,7 +2,7 @@
 
 # GitHub Release Archivist
 
-**Windows desktop application** · v0.0.2 Alpha-01 · Build 26123001 · English, Arabic and Russian
+**Windows desktop application** · v0.0.2 · Build 26123001 · English, Arabic and Russian
 
 [Get started](#get-started) · [Build from source](#build-from-source) · [Account setup](OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](README.ar.md)
 
@@ -79,3 +79,13 @@ The launcher stages a disposable workspace outside the source tree. Shared Node 
 - [Versioning](Versioning) contains the build launcher, manifests, [change history](Versioning/Changelog.md) and [verification notes](Versioning/Verification.ar.md).
 
 GitHub Release Archivist is an independent desktop project. It is not affiliated with or endorsed by GitHub.
+
+## License and checks
+
+Original code is dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at your option.
+See [dependency and brand review](THIRD-PARTY-NOTICES.md) and [contributing](CONTRIBUTING.md).
+This independent application is not affiliated with GitHub.
+
+Future portable builds produce an adjacent .exe.sha256 file.
+Compare the digest with Get-FileHash -Algorithm SHA256 in PowerShell using a trusted reference.
+A matching digest does not authenticate the publisher.
