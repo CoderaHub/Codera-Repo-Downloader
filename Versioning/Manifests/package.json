@@ -31,7 +31,7 @@
     "@types/react-dom": "19",
     "@types/papaparse": "5",
     "typescript": "5",
-    "vite": "6",
+    "vite": "8",
     "@vitejs/plugin-react": "4",
     "tailwindcss": "4",
     "@tailwindcss/vite": "4"
