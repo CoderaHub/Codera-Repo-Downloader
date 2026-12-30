@@ -100,6 +100,7 @@ try{
  $title=$release.Executable
  if($title -ne [IO.Path]::GetFileName($title)){throw 'Invalid name'}
  Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\debug\github-release-archivist.exe" -Destination "$root\$title"
+ & "$PSScriptRoot\Write-Checksum.ps1" -Path "$root\$title"
  }
  }
 }finally{
