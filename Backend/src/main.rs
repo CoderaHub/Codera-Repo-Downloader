@@ -128,6 +128,55 @@ fn safe(name: &str) -> String {
         t.into()
     }
 }
+fn preview_destination(dir: &str) -> Result<(u64, Vec<String>)> {
+    let path = Path::new(dir);
+    ensure!(path.is_absolute() && !path.components().any(|c| matches!(c, std::path::Component::ParentDir)),
+        "Choose an absolute destination using Browse");
+    for parent in path.ancestors() {
+        match fs::metadata(parent) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => ensure!(result.context("Cannot inspect destination. Choose another folder using Browse")?.is_dir(),
+                "Destination must be a folder. Choose another using Browse"),
+        }
+        let free = fs2::available_space(parent).context("Cannot check destination disk space")?;
+        let mut existing = Vec::new();
+        if parent == path {
+            for entry in fs::read_dir(path).context("Cannot read destination folder")? {
+                existing.push(entry?.file_name().to_string_lossy().into_owned());
+            }
+        }
+        return Ok((free, existing));
+    }
+    bail!("Destination drive or share unavailable. Choose another folder using Browse")
+}
+
+fn prepare_destination(dir: &str) -> Result<&Path> {
+    let path = Path::new(dir);
+    ensure!(path.is_absolute() && !path.components().any(|c| matches!(c, std::path::Component::ParentDir)),
+        "Choose an absolute destination using Browse");
+    fs::create_dir_all(path).context("Cannot create destination. Check drive and permissions or use Browse")?;
+    Ok(path)
+}
+
+#[test]
+fn missing_destination_preview_and_download() -> Result<()> {
+    let base = new_dir(&std::env::temp_dir(), "preview-destination")?;
+    let path = base.join("DesignCraft").join("جديد");
+    let dir = path.to_str().unwrap();
+    assert_eq!(preview_destination(dir)?.1.len(), 0);
+    assert!(!path.exists());
+    let child = new_dir(prepare_destination(dir)?, "agent-reach")?;
+    assert_eq!(preview_destination(dir)?.1, vec!["agent-reach"]);
+    let file = child.join("test.txt");
+    fs::write(&file, "keep")?;
+    assert!(preview_destination(file.to_str().unwrap()).is_err());
+    assert!(preview_destination("relative").is_err());
+    assert!(prepare_destination("").is_err());
+    assert_eq!(fs::read_to_string(file)?, "keep");
+    fs::remove_dir_all(base)?;
+    Ok(())
+}
+
 fn new_dir(root: &Path, name: &str) -> Result<PathBuf> {
     ensure!(
         root.is_absolute() && root.is_dir(),
@@ -831,7 +880,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         } else {
             j.project_name.trim()
         };
-        let root = new_dir(Path::new(&j.dir), label)?;
+        let root = new_dir(prepare_destination(&j.dir)?, label)?;
         if j.docs {
             put(root.join("SOURCE-CLONE.md"),&format!("# {repo}\n\n## HTTPS\n\n`git clone {url}.git`\n\n## SSH\n\n`git clone git@github.com:{repo}.git`\n\n## GitHub CLI\n\n`gh repo clone {repo}`\n"))?;
             put(root.join("README.md"),&format!("# {repo}\n\n| Tag | Published UTC | Type | Files | Bytes | Result |\n|:---:|:---:|:---:|:---:|:---:|:---:|\n"))?;
@@ -1194,6 +1243,16 @@ mod validation {
         fs::remove_dir(base)?;
         Ok(())
     }
+    #[tokio::test]
+    #[ignore = "Requires public GitHub access"]
+    async fn github_missing_destination() -> Result<()> {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()).join("DesignCraft");
+        let plan = analyze("https://github.com/Panniantong/agent-reach".into(),
+            dir.to_string_lossy().into_owned(), Some(false)).await.map_err(anyhow::Error::msg)?;
+        assert!(!plan.releases.is_empty() && plan.existing.is_empty() && !dir.exists());
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "Requires public GitHub access"]
     async fn github_snapshot() -> Result<()> {

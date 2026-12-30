@@ -62,6 +62,7 @@ pub(super) async fn inspect_asset(input: &str, dir: &str) -> Result<Project> {
         .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
         .filter(|v| *v > 0)
         .context("GitHub did not provide an asset size")?;
+    let (free, existing) = crate::preview_destination(dir)?;
     Ok(Project {
         repo,
         home: String::new(),
@@ -83,10 +84,8 @@ pub(super) async fn inspect_asset(input: &str, dir: &str) -> Result<Project> {
                 selected: true,
             }],
         }],
-        free: fs2::available_space(dir)?,
-        existing: fs::read_dir(dir)?
-            .filter_map(|e| e.ok().map(|v| v.file_name().to_string_lossy().into_owned()))
-            .collect(),
+        free,
+        existing,
     })
 }
 

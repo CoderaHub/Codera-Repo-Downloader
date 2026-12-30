@@ -208,10 +208,7 @@ pub(super) async fn inspect(input: &str, dir: &str, latest_only: bool) -> Result
         "Account changed. Analyze the repository again."
     );
     project.repo = repo;
-    project.existing = fs::read_dir(dir)?
-        .filter_map(|x| x.ok().map(|f| f.file_name().to_string_lossy().to_string()))
-        .collect();
-    project.free = fs2::available_space(dir)?;
+    (project.free, project.existing) = preview_destination(dir)?;
     Ok(project)
 }
 
