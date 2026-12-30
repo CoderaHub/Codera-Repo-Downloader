@@ -523,15 +523,16 @@ export function Accounts() {
                   ref={requestCode}
                   disabled={busy}
                   onClick={() =>
-                    void perform(async () =>
-                      setDevice(
-                        await invoke<Device>("oauth", {
-                          action: "start",
-                          clientId: clientId.trim() || null,
-                          private: privateScope,
-                        }),
-                      ),
-                    )
+                    void perform(async () => {
+                      const next = await invoke<Device>("oauth", {
+                        action: "start",
+                        clientId: clientId.trim() || null,
+                        private: privateScope,
+                      });
+                      // Never carry the opt-in over to another account.
+                      setPrivateScope(false);
+                      setDevice(next);
+                    })
                   }
                 >
                   {t("Get device code", "طلب رمز الجهاز", "Получить код")}
