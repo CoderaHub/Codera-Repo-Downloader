@@ -10,7 +10,13 @@ if ($build -isnot [string] -or $build -notmatch '^[0-9]{6}(0[1-9]|[1-9][0-9])\z'
     throw 'Expected a YYMMDDNN build with sequence 01-99 in Version.json'
 }
 [void][datetime]::ParseExact(('20' + $build.Substring(0,6)), 'yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
-$product = "GitHub Release Archivist v$version"
+$display=$version
+if($metadata.channel){
+ if($metadata.channel -cnotmatch '^Alpha-([0-9]{2})$'){throw 'Invalid channel'}
+ $display="$version $($metadata.channel)"
+ $version="$version-alpha.$([int]$Matches[1])"
+}
+$product = "GitHub Release Archivist v$display"
 
 # Match only this package. Keep lockfile formatting and all dependency versions intact.
 $updates = @{}
@@ -35,7 +41,7 @@ foreach ($path in $updates.Keys) {
     [IO.File]::WriteAllText($path, $updates[$path])
 }
 [pscustomobject]@{
-    Version = $version
+    Version = $display
     Build = $build
     Product = $product
     Executable = "$product Build $build.exe"

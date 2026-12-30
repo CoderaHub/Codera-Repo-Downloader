@@ -1213,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "github-release-archivist"
-version = "0.0.2"
+version = "0.0.2-alpha.1"
 dependencies = [
  "anyhow",
  "flate2",
