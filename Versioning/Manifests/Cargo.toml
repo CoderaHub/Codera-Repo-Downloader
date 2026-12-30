@@ -18,7 +18,7 @@ reqwest={version="0.12",features=["json","stream"]}
 tokio={version="1",features=["full"]}
 rusqlite={version="0.32",features=["bundled"]}
 sha2="0.10"
-zip={version="2",default-features=false,features=["deflate"]}
+zip={version="9.10.1",default-features=false,features=["deflate"]}
 anyhow="1"
 regex="1"
 uuid={version="1",features=["v4"]}
@@ -28,8 +28,8 @@ sha1="0.10"
 windows-sys={version="0.61",features=["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Foundation"]}
 tar={version="0.4", default-features=false}
 flate2="1"
-lzma-rust2={version="0.16",default-features=false,features=["std","xz","encoder"]}
-sevenz-rust2={version="0.20",default-features=false,features=["compress"]}
+lzma-rust2={version="0.19",default-features=false,features=["std","xz","encoder"]}
+sevenz-rust2={version="0.21.1",default-features=false,features=["compress"]}
 
 
 [profile.dev.package.sha2]

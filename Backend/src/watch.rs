@@ -247,12 +247,15 @@ fn extract(input: &Path, dest: &Path, target: &str) -> Result<()> {
         return Ok(());
     }
     let mut zip = zip::ZipArchive::new(source)?;
-    let mut matches = zip
-        .file_names()
-        .filter(|name| name.rsplit('/').next() == Some(target));
-    let inner_name = matches.next().context("File not found in ZIP")?.to_string();
-    ensure!(matches.next().is_none(), "Multiple matching files in ZIP");
-    drop(matches);
+    let mut matched = None;
+    for entry in zip.file_names() {
+        let name = entry?;
+        if name.rsplit('/').next() == Some(target) {
+            ensure!(matched.is_none(), "Multiple matching files in ZIP");
+            matched = Some(name.into_owned());
+        }
+    }
+    let inner_name = matched.context("File not found in ZIP")?;
     let inner = zip.by_name(&inner_name)?;
     let size = inner.size();
     ensure!(

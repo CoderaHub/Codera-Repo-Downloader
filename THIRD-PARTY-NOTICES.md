@@ -26,7 +26,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | alloc-stdlib | 0.3.0 | BSD-3-Clause |
 | Cargo | android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
 | Cargo | anyhow | 1.0.105 | MIT OR Apache-2.0 |
-| Cargo | arbitrary | 1.5.0 | MIT OR Apache-2.0 |
 | Cargo | async-channel | 2.5.0 | Apache-2.0 OR MIT |
 | Cargo | atk | 0.19.0 | MIT |
 | Cargo | atk-sys | 0.19.0 | MIT |
@@ -83,7 +82,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | darling_macro | 0.24.1 | MIT |
 | Cargo | dbus | 0.9.12 | Apache-2.0/MIT |
 | Cargo | deranged | 0.5.9 | MIT OR Apache-2.0 |
-| Cargo | derive_arbitrary | 1.5.0 | MIT OR Apache-2.0 |
 | Cargo | derive_more | 2.1.1 | MIT |
 | Cargo | derive_more-impl | 2.1.1 | MIT |
 | Cargo | digest | 0.10.7 | MIT OR Apache-2.0 |
@@ -210,7 +208,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | litemap | 0.8.3 | Unicode-3.0 |
 | Cargo | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | Cargo | log | 0.4.35 | MIT OR Apache-2.0 |
-| Cargo | lzma-rust2 | 0.16.5 | Apache-2.0 |
+| Cargo | lzma-rust2 | 0.19.0 | Apache-2.0 |
 | Cargo | markup5ever | 0.40.0 | MIT OR Apache-2.0 |
 | Cargo | memchr | 2.8.4 | Unlicense OR MIT |
 | Cargo | memoffset | 0.9.1 | MIT |
@@ -325,7 +323,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 |
 | Cargo | serialize-to-javascript-impl | 0.1.2 | MIT OR Apache-2.0 |
 | Cargo | servo_arc | 0.5.0 | MIT OR Apache-2.0 |
-| Cargo | sevenz-rust2 | 0.20.2 | Apache-2.0 |
+| Cargo | sevenz-rust2 | 0.21.6 | Apache-2.0 |
 | Cargo | sha1 | 0.10.7 | MIT OR Apache-2.0 |
 | Cargo | sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | Cargo | sha2 | 0.11.3 | MIT OR Apache-2.0 |
@@ -497,7 +495,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | zerotrie | 0.2.5 | Unicode-3.0 |
 | Cargo | zerovec | 0.11.9 | Unicode-3.0 |
 | Cargo | zerovec-derive | 0.11.7 | Unicode-3.0 |
-| Cargo | zip | 2.6.1 | MIT |
 | Cargo | zip | 9.10.1 | MIT |
 | Cargo | zlib-rs | 0.6.10 | Zlib |
 | Cargo | zmij | 1.0.23 | MIT |

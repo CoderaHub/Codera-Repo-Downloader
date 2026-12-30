@@ -1197,7 +1197,7 @@ mod tests {
                     } else {
                         zip::ZipArchive::new(fs::File::open(&output)?)?
                             .file_names()
-                            .any(|n| n == "a.txt")
+                            .any(|n| n.is_ok_and(|name| name == "a.txt"))
                     },
                     flat
                 );

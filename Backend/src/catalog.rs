@@ -252,11 +252,15 @@ fn flat_files(root: &Path, prefix: &str, manifest: &Manifest) -> Result<Files> {
 
 fn zip_manifest(reader: impl Read + std::io::Seek) -> Result<Option<String>> {
     let mut zip = zip::ZipArchive::new(reader)?;
-    let Some(name) = zip.file_names().find(|name| {
-        *name == MANIFEST || name.ends_with("/Manifest.json") || name.ends_with("\\Manifest.json")
-    }).map(str::to_owned) else {
-        return Ok(None);
-    };
+    let mut manifest = None;
+    for entry in zip.file_names() {
+        let name = entry?;
+        if name == MANIFEST || name.ends_with("/Manifest.json") || name.ends_with("\\Manifest.json") {
+            manifest = Some(name.into_owned());
+            break;
+        }
+    }
+    let Some(name) = manifest else { return Ok(None) };
     let file = zip.by_name(&name)?;
     ensure!(file.is_file() && file.size() <= MAX_MANIFEST, "Invalid archived manifest");
     Ok(Some(read_manifest(file)?))
