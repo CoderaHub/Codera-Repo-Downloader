@@ -674,7 +674,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | npm | gensync | 1.0.0-beta.2 | MIT |
 | npm | graceful-fs | 4.2.12 | BlueOak-1.0.0 |
 | npm | html-parse-stringify | 3.1.0 | MIT |
-| npm | i18next | 25.10.10 | MIT |
+| npm | i18next | 26.3.4 | MIT |
 | npm | immer | 11.2.26 | MIT |
 | npm | internmap | 2.0.3 | ISC |
 | npm | jiti | 2.7.0 | MIT |
