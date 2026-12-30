@@ -8,3 +8,16 @@ Backend/gen/
 GitHub Release Archivist.exe
 GitHub Release Archivist v*.exe
 /webview2/
+*.exe.sha256
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.sqlite*
+*.db
+*.dpapi
+*.bundle
+*.pat
+credentials.json
