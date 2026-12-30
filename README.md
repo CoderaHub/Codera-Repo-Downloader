@@ -2,7 +2,7 @@
 
 # GitHub Release Archivist
 
-**Windows desktop application** · v0.0.2 · Build 26122801 · English, Arabic and Russian
+**Windows desktop application** · v0.0.2 Alpha-01 · Build 26123001 · English, Arabic and Russian
 
 [Get started](#get-started) · [Build from source](#build-from-source) · [Account setup](OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](README.ar.md)
 
@@ -17,6 +17,15 @@ Keep the releases you depend on, even when a project ships hundreds of files. Gi
 5. Start the download. Open **Queue** to follow each project and **Library** to inspect the completed archives.
 
 **Example** · Keep Windows builds and source code for stable releases, but only source snapshots for pre-releases. Enable a separate folder per version to keep the release link and notes alongside its files.
+
+## Smart Archive Update
+
+Open **Library → Update** for a saved project or **Smart Archive Update** for a folder you assembled manually. Choose the project folder itself. The scanner reads the repository shortcut when available. Otherwise paste the repository URL, then choose **Scan and verify**.
+
+- Review missing releases, missing assets and repair candidates separately. Select individual rows or filter first and choose **Select visible**. **Windows x64 + source** targets stable Windows x64 setup and portable ZIP names plus source snapshots. It selects only source for pre-releases.
+- **Verified** means the SHA-256 digest matches GitHub. **Local check only** indicates weaker evidence, such as file size or ZIP structure. Review skipped items before proceeding. The scanner ignores hidden dot paths and reparse points and walks up to five subfolder levels.
+- Choose ZIP or folder output. Preview the selected downloads before confirming. Each changed version gets a new sibling copy. ZIP updates can reuse matching release files from loose files and existing ZIPs. Extra files stay in the original. Recognized 7z and tar archives can be checked but are not rewritten or merged in place.
+- In the portable app, **Create folder shortcut** adds a Windows shortcut pointing to the current executable. Opening it loads the folder for review without starting a download. If you move the executable, recreate the shortcut.
 
 ## Inside the workspace
 
