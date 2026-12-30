@@ -1,0 +1,225 @@
+.app dialog.smart {
+  width: min(1120px, 95vw);
+  max-width: 95vw;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0 22px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  scrollbar-gutter: stable;
+  text-align: start;
+}
+.smart .smart-head,
+.smart .smart-tools,
+.smart-stats {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-block: 9px;
+}
+.smart .smart-head,
+.smart .smart-footer {
+  position: sticky;
+  z-index: 3;
+  background: var(--surface);
+  margin: 0;
+}
+.smart .smart-head {
+  top: 0;
+  padding: 14px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.smart .smart-footer {
+  bottom: -12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.smart-head h2,
+.smart-tools b {
+  flex: 1;
+  min-width: 0;
+}
+.smart .smart-head h2 {
+  font-size: 21px;
+  line-height: 1.25;
+}
+.smart p {
+  color: var(--muted);
+  margin: 8px 0;
+  font-size: 13px;
+}
+.smart p[role="status"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.smart fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.smart .smart-paths {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.smart .smart-tools {
+  min-width: 0;
+}
+.smart .smart-tools input:not([type="checkbox"]) {
+  flex: 1 1 150px;
+  min-width: 0;
+  width: 100%;
+}
+.smart .smart-tools select {
+  width: auto;
+  max-width: 100%;
+}
+.smart .smart-tools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.smart .smart-tools button,
+.smart .smart-tools input:not([type="checkbox"]),
+.smart .smart-tools select {
+  min-height: 35px;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.smart .smart-tools button svg {
+  width: 18px;
+  height: 18px;
+}
+.smart-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+}
+.smart-stats span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.smart-stats b {
+  color: var(--ink);
+  font-size: 17px;
+}
+.smart-list {
+  max-height: clamp(176px, calc(94dvh - 465px), 48dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+  scrollbar-gutter: stable;
+}
+.smart-list label,
+.smart-list > div {
+  display: grid;
+  grid-template-columns: 20px minmax(80px, 12%) minmax(0, 1fr) 86px minmax(
+      106px,
+      15%
+    );
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.smart-list > div {
+  display: block;
+}
+.smart-list label > span {
+  min-width: 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.smart-list label:hover,
+.smart-list label:has(:checked) {
+  background: var(--soft);
+}
+.smart-list small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.smart-list label > small {
+  white-space: nowrap;
+  direction: ltr;
+}
+.smart-list strong,
+.smart-head > svg {
+  color: var(--accent);
+}
+.smart [role="alert"],
+.smart-list [data-kind="damaged"] strong {
+  color: #df5b50;
+}
+.catalog .catalog-row:has(.smart-project) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+@container (max-width:920px) {
+  .smart .smart-paths {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .smart .smart-paths .smart-tools {
+    margin-block: 4px;
+  }
+}
+@container (max-width:730px) {
+  .smart-list label {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 5px 10px;
+  }
+  .smart-list label > input {
+    grid-row: 1/3;
+  }
+  .smart-list label > span {
+    grid-column: 2/-1;
+    grid-row: 1;
+  }
+  .smart-list label > b {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .smart-list label > small {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .smart-list label > strong {
+    grid-column: 2/-1;
+    grid-row: 3;
+  }
+  .smart .smart-footer {
+    position: static;
+  }
+}
+@container (max-width:450px) {
+  .smart .smart-tools input:not([type="checkbox"]) {
+    flex-basis: 100%;
+  }
+  .smart .smart-head h2 {
+    font-size: 17px;
+  }
+  .smart-list label {
+    padding: 8px;
+  }
+}

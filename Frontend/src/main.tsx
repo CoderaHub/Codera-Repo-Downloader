@@ -585,6 +585,9 @@ function App() {
         : [...held, batch],
     });
   }
+  useEffect(() => {
+    void invoke("smart_launch").then(target => { if (target) go(2) });
+  }, []);
   function navigate(k: number) {
     openMenu(false);
     selectBatch("");

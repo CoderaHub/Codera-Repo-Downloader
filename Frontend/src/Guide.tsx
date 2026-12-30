@@ -37,6 +37,9 @@ function instructions(t: Translate): Record<number, string[]> {
         "После перезапуска восстановите прерванные загрузки, если их нет в очереди. На этапе завершения идёт подготовка файлов. Перед выключением компьютера после успешной загрузки сохраните работу."),
     ],
     2: [
+      t("Choose Update or Smart Archive Update and select the project folder. Scan and verify, select missing or damaged files, then review the preview. New copies appear beside your originals. Use Create folder shortcut in the portable app for the next check.",
+        "اختر تحديث أو التحديث الذكي للأرشيف وحدّد مجلد المشروع. افحص الملفات ثم حدّد الناقص والتالف وراجع المعاينة. تُحفظ نسخ جديدة بجوار الأصل. في النسخة المحمولة يمكنك إنشاء اختصار داخل المجلد للفحص لاحقًا.",
+        "Выберите обновление архива и папку проекта. Проверьте файлы, отметьте недостающие или повреждённые и просмотрите изменения. Новые копии сохраняются рядом с оригиналами. В переносной версии создайте ярлык в папке."),
       t("Open a project to see its releases, folders and report. To register an existing archive, choose Import or reindex and select the folder containing the app’s archives.",
         "افتح المشروع للاطلاع على إصداراته ومجلداته وتقريره. لتسجيل أرشيف موجود اختر «استيراد أو إعادة فهرسة» وحدّد المجلد الذي يحتوي على أرشيفات التطبيق.",
         "Откройте проект для просмотра релизов, папок и отчёта. Для импорта или переиндексации укажите папку с архивами приложения."),
