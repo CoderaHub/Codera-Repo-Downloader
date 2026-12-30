@@ -869,6 +869,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     );
     app.emit("workspace", json!({"id":j.id,"folder":folder}))?;
     let mut row = json!({"job":j,"root":root,"folder":folder,"state":"active","time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()});
+    if previous.is_some_and(|v|v["smart"]==true) { row["smart"]=json!(true); }
     if let Some(saved) = checkpoint {
         row["packing"] = saved["packing"].clone();
     }
@@ -895,7 +896,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         }
     }
     save(app, &j.id, &row)?;
-    if j.docs {
+    if j.docs && row["smart"] != true {
         let message = if result.is_ok() {
             "Verified locally".into()
         } else {
@@ -1017,6 +1018,7 @@ async fn reindex(app: tauri::AppHandle, root: String) -> Result<usize, String> {
 
 mod accounts;
 mod catalog;
+mod smart;
 mod archives;
 mod packing;
 mod cli;
@@ -1077,6 +1079,7 @@ fn main() {
         })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            smart::smart_launch, smart::smart_shortcut, smart::smart_scan, smart::smart_apply, smart::smart_origin,
             catalog::catalog_change,
             accounts::account,
             accounts::limits,

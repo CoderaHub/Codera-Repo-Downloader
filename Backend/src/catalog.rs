@@ -148,7 +148,7 @@ type Files = BTreeMap<String, String>;
 const MANIFEST: &str = "Manifest.json";
 const MAX_MANIFEST: u64 = 8 * 1024 * 1024;
 
-fn ordinary(path: &Path, directory: bool) -> Result<()> {
+pub(super) fn ordinary(path: &Path, directory: bool) -> Result<()> {
     let meta = path.symlink_metadata()?;
     ensure!(
         meta.file_attributes() & 0x400 == 0
