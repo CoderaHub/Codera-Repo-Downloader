@@ -200,10 +200,39 @@ fn put(path: PathBuf, body: &str) -> Result<()> {
     fs::File::create_new(path)?.write_all(body.as_bytes())?;
     Ok(())
 }
+// Preserve the lowercase, zero-padded encoding used by stored manifests and locks.
+fn hex_digest(value: impl AsRef<[u8]>) -> String {
+    const HEX: &[u8] = b"0123456789abcdef";
+    let bytes = value.as_ref();
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        encoded.push(HEX[(byte >> 4) as usize] as char);
+        encoded.push(HEX[(byte & 15) as usize] as char);
+    }
+    encoded
+}
+
+// digest 0.11 no longer implements std::io::Write. Stream in bounded chunks.
+fn digest_reader(reader: &mut impl Read, digest: &mut impl Digest) -> std::io::Result<u64> {
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut bytes = 0;
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(bytes),
+            Ok(n) => {
+                digest.update(&buffer[..n]);
+                bytes += n as u64;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn hash(mut f: impl Read) -> Result<(u64, String)> {
     let mut h = Sha256::new();
-    let n = std::io::copy(&mut f, &mut h)?;
-    Ok((n, format!("{:x}", h.finalize())))
+    let n = digest_reader(&mut f, &mut h)?;
+    Ok((n, crate::hex_digest(h.finalize())))
 }
 fn verify(path: &Path, a: &Asset) -> Result<String> {
     let (n, d) = hash(fs::File::open(path)?)?;
@@ -476,7 +505,11 @@ fn database(app: &tauri::AppHandle) -> Result<rusqlite::Connection> {
         app.path().app_local_data_dir()?
     };
     fs::create_dir_all(&dir)?;
-    let db = rusqlite::Connection::open(dir.join("library.sqlite"))?;
+    open_library(&dir.join("library.sqlite"))
+}
+
+fn open_library(path: &Path) -> Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open(path)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,body TEXT NOT NULL);",
     )?;
@@ -1223,6 +1256,37 @@ mod tests {
 #[cfg(test)]
 mod validation {
     use super::*;
+    #[test]
+    fn bundled_sqlite_reopens_existing_history() -> Result<()> {
+        assert!(rusqlite::version_number() >= 3_054_000, "Outdated bundled SQLite");
+        let root = new_dir(&std::env::temp_dir(), "history-upgrade")?;
+        let path = root.join("library.sqlite");
+        let result = (|| -> Result<()> {
+            {
+                let db = rusqlite::Connection::open(&path)?;
+                db.execute_batch("CREATE TABLE history(id TEXT PRIMARY KEY,body TEXT NOT NULL);")?;
+                db.execute("INSERT INTO history VALUES(?1,?2)", ["old", r#"{"job":{"batch":"دفعة"}}"#])?;
+            }
+            {
+                let mut db = open_library(&path)?;
+                let tx = db.transaction()?;
+                let batch: String = tx.query_row(
+                    "SELECT json_extract(body,'$.job.batch') FROM history WHERE id='old'",
+                    [], |r| r.get(0),
+                )?;
+                assert_eq!(batch, "دفعة");
+                tx.execute("INSERT INTO history VALUES('new','{}')", [])?;
+                tx.commit()?;
+            }
+            let db = open_library(&path)?;
+            assert_eq!(db.query_row("SELECT count(*) FROM history", [], |r| r.get::<_, i64>(0))?, 2);
+            assert_eq!(db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))?, "ok");
+            Ok(())
+        })();
+        fs::remove_dir_all(root)?;
+        result
+    }
+
     #[test]
     fn conflicts_and_tampering() -> Result<()> {
         let base = new_dir(&std::env::temp_dir(), "Validation")?;

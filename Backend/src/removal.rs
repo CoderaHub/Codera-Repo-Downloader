@@ -57,8 +57,8 @@ pub(super) fn delete_output(row: &Value) -> Result<()> {
             names.insert(a.name.clone());
             names.insert(format!(".{}.partial", a.name));
             names.insert(format!(
-                ".{:x}.validator.partial",
-                Sha256::digest(a.name.as_bytes())
+                ".{}.validator.partial",
+                crate::hex_digest(Sha256::digest(a.name.as_bytes()))
             ));
         }
         if job.docs {

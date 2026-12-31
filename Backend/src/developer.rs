@@ -271,7 +271,7 @@ struct Approval {
 static PENDING: Mutex<Option<Approval>> = Mutex::new(None);
 fn approval(req: &Request, login: &str, confirm: Option<&str>) -> Result<Option<Value>> {
     let preview = json!({"login":login,"method":req.method,"target":req.path,"payload":req.body});
-    let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&preview)?));
+    let digest = crate::hex_digest(Sha256::digest(serde_json::to_vec(&preview)?));
     let mut slot = PENDING.lock().unwrap();
     if let Some(key) = confirm {
         let pending = slot.take().context("Review the request again")?;

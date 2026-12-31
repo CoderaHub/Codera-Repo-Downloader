@@ -109,7 +109,7 @@ async fn transfer(
     let part = path.with_file_name(format!(".{}.partial", a.name));
     let tag = path.with_file_name(format!(
         ".{}.validator.partial",
-        format!("{:x}", Sha256::digest(a.name.as_bytes()))
+        crate::hex_digest(Sha256::digest(a.name.as_bytes()))
     ));
     let mut failures = 0u32;
     let mut corrupt = 0;

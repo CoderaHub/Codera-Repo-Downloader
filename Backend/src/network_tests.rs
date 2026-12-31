@@ -30,7 +30,7 @@ mod tests {
             name: "a".into(),
             url,
             size: 6,
-            digest: format!("sha256:{:x}", Sha256::digest(b"abcdef")),
+            digest: format!("sha256:{}", crate::hex_digest(Sha256::digest(b"abcdef"))),
             source: false,
             selected: true,
         };
@@ -175,7 +175,7 @@ mod tests {
             name: "asset".into(),
             url,
             size: BLOCK * 4,
-            digest: format!("sha256:{:x}", h.finalize()),
+            digest: format!("sha256:{}", crate::hex_digest(h.finalize())),
             source: false,
             selected: true,
         };

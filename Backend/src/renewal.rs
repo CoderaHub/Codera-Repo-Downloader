@@ -32,8 +32,8 @@ mod interprocess {
     pub(super) struct Lock(HANDLE);
     impl Lock {
         pub(super) fn acquire(key: &str) -> Result<Self> {
-            let digest = Sha256::digest(key.to_ascii_lowercase().as_bytes());
-            let name: Vec<_> = format!("Global\\GitHubReleaseArchivist.Account.{digest:x}")
+            let digest = crate::hex_digest(Sha256::digest(key.to_ascii_lowercase().as_bytes()));
+            let name: Vec<_> = format!("Global\\GitHubReleaseArchivist.Account.{digest}")
                 .encode_utf16()
                 .chain(Some(0))
                 .collect();

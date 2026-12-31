@@ -390,7 +390,7 @@ async fn plan(repo: &str, root: &Path) -> Result<(Project, Vec<Line>, Vec<String
                 hash.update(x.digest.as_bytes())
             }
         }
-        Ok((project, lines, warnings, format!("{:x}", hash.finalize())))
+        Ok((project, lines, warnings, crate::hex_digest(hash.finalize())))
     })
     .await?
 }
@@ -593,7 +593,7 @@ mod tests {
         let asset = Asset {
             name: "demo.exe".into(),
             size: 3,
-            digest: format!("sha256:{:x}", Sha256::digest(b"abc")),
+            digest: format!("sha256:{}", crate::hex_digest(Sha256::digest(b"abc"))),
             url: String::new(),
             selected: false,
             source: false,

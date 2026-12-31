@@ -335,7 +335,7 @@ async fn download(
         count > 0 && size.is_none_or(|n| n == count),
         "Incomplete download"
     );
-    let hash = format!("{:x}", hash.finalize());
+    let hash = crate::hex_digest(hash.finalize());
     ensure!(
         expected.is_empty() || hash.eq_ignore_ascii_case(&expected),
         "SHA-256 mismatch"
@@ -409,9 +409,7 @@ pub async fn watch_website(
             marker.is_some() || !filter.trim().is_empty(),
             "Direct download needs an ETag or Last-Modified header"
         );
-        let signature = format!(
-            "{:x}",
-            Sha256::digest(format!(
+        let signature = crate::hex_digest(Sha256::digest(format!(
                 "{}{}|{}",
                 link.origin().ascii_serialization(),
                 link.path(),

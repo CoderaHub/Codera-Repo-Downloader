@@ -299,9 +299,7 @@ async fn pages(c: &Client, root: &Path, info: &Value, repo: &str) -> Result<Valu
     }
     let description = s(info, "description");
     let branch = s(info, "default_branch");
-    let digest = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&(
+    let digest = crate::hex_digest(Sha256::digest(serde_json::to_vec(&(
             &description,
             &branch,
             &readme,
@@ -628,8 +626,8 @@ fn digest_file(path: &Path, expected: &Entry) -> Result<bool> {
     let mut f = fs::File::open(path)?;
     let mut sha = sha1::Sha1::new();
     sha.update(format!("blob {}\0", expected.size));
-    std::io::copy(&mut f, &mut sha)?;
-    Ok(format!("{:x}", sha.finalize()) == expected.sha)
+    crate::digest_reader(&mut f, &mut sha)?;
+    Ok(crate::hex_digest(sha.finalize()) == expected.sha)
 }
 
 async fn download(c: &Client, url: &str, to: &Path, entry: Option<&Entry>) -> Result<String> {
@@ -662,10 +660,10 @@ async fn download(c: &Client, url: &str, to: &Path, entry: Option<&Entry>) -> Re
             }
         }
         if complete
-            && entry.is_none_or(|e| size == e.size && format!("{:x}", blob.finalize()) == e.sha)
+            && entry.is_none_or(|e| size == e.size && crate::hex_digest(blob.finalize()) == e.sha)
         {
             file.sync_all()?;
-            return Ok(format!("{:x}", digest.finalize()));
+            return Ok(crate::hex_digest(digest.finalize()));
         }
         drop(file);
         fs::remove_file(to)?;
@@ -725,7 +723,7 @@ async fn snapshot(
     let label = if all {
         format!("Source - {sha}")
     } else {
-        let filter = format!("{:x}", Sha256::digest(paths.as_bytes()));
+        let filter = crate::hex_digest(Sha256::digest(paths.as_bytes()));
         format!("Files - {} - ", &filter[..16])
     };
     let previous = existing_source(root, &label);

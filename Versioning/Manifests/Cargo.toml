@@ -13,23 +13,23 @@ tauri="2"
 tauri-plugin-dialog="2"
 tauri-plugin-updater="2"
 serde={version="1",features=["derive"]}
-serde_json="1"
-reqwest={version="0.12",features=["json","stream"]}
-tokio={version="1",features=["full"]}
-rusqlite={version="0.32",features=["bundled"]}
-sha2="0.10"
+serde_json="1.0.158"
+reqwest={version="0.13.6",default-features=false,features=["json","stream","form","native-tls"]}
+tokio={version="1.55.1",features=["full"]}
+rusqlite={version="0.44.0",features=["bundled"]}
+sha2="0.11.3"
 zip={version="9.10.1",default-features=false,features=["deflate"]}
 anyhow="1"
 regex="1"
-uuid={version="1",features=["v4"]}
+uuid={version="1.30.1",features=["v4"]}
 fs2="0.4"
 semver="1"
-sha1="0.10"
-windows-sys={version="0.61",features=["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Foundation"]}
+sha1="0.11.0"
+windows-sys={version="0.101.0",features=["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Foundation"]}
 tar={version="0.4", default-features=false}
-flate2="1"
-lzma-rust2={version="0.19",default-features=false,features=["std","xz","encoder"]}
-sevenz-rust2={version="0.21.1",default-features=false,features=["compress"]}
+flate2="1.2.0"
+lzma-rust2={version="0.27.0",default-features=false,features=["std","xz","encoder"]}
+sevenz-rust2={version="0.30.0",default-features=false,features=["compress"]}
 
 
 [profile.dev.package.sha2]

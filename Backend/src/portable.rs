@@ -67,8 +67,8 @@ fn validate(base: &Path, files: &[Entry]) -> Result<()> {
         let mut src = io::BufReader::with_capacity(262144, fs::File::open(path)?);
         let mut digest = Sha256::new();
         ensure!(
-            io::copy(&mut src, &mut digest)? == e.size
-                && format!("{:x}", digest.finalize()) == e.sha,
+            crate::digest_reader(&mut src, &mut digest)? == e.size
+                && crate::hex_digest(digest.finalize()) == e.sha,
             "Runtime checksum mismatch"
         );
     }
@@ -141,7 +141,7 @@ pub fn prepare() -> Result<PathBuf> {
     let name = format!(
         "{}-x64-{}",
         bundle.version,
-        &format!("{:x}", Sha256::digest(MANIFEST))[..16]
+        &crate::hex_digest(Sha256::digest(MANIFEST))[..16]
     );
     let dest = cache.join(&name);
     let stage = cache.join(format!("{name}.partial"));
