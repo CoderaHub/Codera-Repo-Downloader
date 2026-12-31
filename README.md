@@ -2,7 +2,7 @@
 
 **Windows desktop application** · v0.0.3 · Build 26123101 · English, Arabic and Russian
 
-[Get started](#get-started) · [Build from source](#build-from-source) · [Account setup](OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](README.ar.md)
+[Get started](#get-started) · [Build from source](#build-from-source) · [Documentation](Docs/README.md) · [User Guide (AR/EN/RU)](Docs/User-Guide/README.md) · [Account setup](Docs/OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](Docs/README.ar.md)
 
 Download GitHub releases, source snapshots and selected Hugging Face files from one Windows workspace. Both services share a queue and a searchable library. Credentials and network requests stay separate.
 
@@ -63,7 +63,7 @@ For repository backups, select a branch or commit and the paths you want to pres
 
 Public downloads work without signing in. For private repositories, open **Accounts**, request a device code and enter it directly on [GitHub](https://github.com/login/device). Review the requested permissions before authorizing. The desktop client uses the **CoderaHub Release Archivist** registration with public client ID `Ov23lik3vMPI99nWvsDM`.
 
-Windows protects stored credentials with DPAPI. The app supports multiple accounts, personal access tokens and automatic renewal of eligible OAuth sessions. See [OAuth configuration](OAuth-Configuration.md) for fork registration and [Security](SECURITY.md) for revocation and reporting.
+Windows protects stored credentials with DPAPI. The app supports multiple accounts, personal access tokens and automatic renewal of eligible OAuth sessions. See [OAuth configuration](Docs/OAuth-Configuration.md) for fork registration and [Security](SECURITY.md) for revocation and reporting.
 
 Release previews reuse recent metadata for up to a minute within the same account and scope. If a quota runs out, the preview shows when to retry. Background requests can wait for the reset.
 
@@ -97,7 +97,7 @@ Codera Repo Downloader is an independent desktop project with no affiliation to 
 ## License and checks
 
 Original code is dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at your option.
-See [dependency and brand review](THIRD-PARTY-NOTICES.md) and [contributing](CONTRIBUTING.md).
+See [dependency and brand review](Docs/THIRD-PARTY-NOTICES.md) and [contributing](CONTRIBUTING.md).
 
 ## Single-file portable build
 

@@ -2,7 +2,7 @@
 
 Use a topic branch and your verified GitHub noreply address. Keep each commit
 focused. Use a separate OAuth application for forks as described in
-[Account setup](OAuth-Configuration.md). Never commit user data or tokens.
+[Account setup](Docs/OAuth-Configuration.md). Never commit user data or tokens.
 
 Run `Run-Dev.cmd test-local` and, when online, `Run-Dev.cmd test`.
 Run `python -B Versioning/Scan-History.py` after committing and before pushing.
