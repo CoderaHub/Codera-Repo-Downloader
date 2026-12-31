@@ -737,7 +737,8 @@ async fn download_release(
     loop {
         while tasks.len() < width {
             if status(app, &j.id) == "cancel" {
-                bail!("Cancelled")
+                // Wait for any other writers and blocking verifiers before removal.
+                break;
             }
             let Some(a) = pending.next() else { break };
             let (app, c, j, a, path) = (
@@ -761,8 +762,10 @@ async fn download_release(
             }
         };
         bytes += n;
+        row["written"][&a.name] = json!(d);
         verified.insert(a.name.clone(), (a, d, n));
     }
+    ensure!(status(app, &j.id) != "cancel", "Cancelled");
     ensure!(errors.is_empty(), "{}", errors.join(" · "));
     for (_, (a, d, n)) in verified {
         let proof = if a.source {
@@ -864,6 +867,7 @@ async fn download_release(
             &mut map,
         )?
     }
+    row["written"] = json!(map);
     ready(app, &j.id).await?;
     app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
     let flat = j.flat;
@@ -908,7 +912,9 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
             .collect::<Result<Vec<_>, _>>()?
     };
     let previous = all.iter().find(|v| v["job"]["id"] == j.id);
-    let root = if let Some(row) = all.iter().find(|v| v["job"]["batch"] == j.batch) {
+    let batch = all.iter().filter(|v| v["job"]["batch"] == j.batch)
+        .max_by_key(|v| v["time"].as_u64().unwrap_or_default());
+    let root = if let Some(row) = batch {
         PathBuf::from(s(row, "root"))
     } else {
         let label = if j.project_name.trim().is_empty() {
@@ -955,6 +961,13 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     app.emit("workspace", json!({"id":j.id,"folder":folder}))?;
     let mut row = json!({"job":j,"root":root,"folder":folder,"state":"active","time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()});
     if previous.is_some_and(|v|v["smart"]==true) { row["smart"]=json!(true); }
+    row["projectFiles"] = match batch {
+        Some(saved) => saved["projectFiles"].clone(),
+        None => json!(removal::created_files(&root, j)),
+    };
+    if let Some(saved) = previous {
+        row["written"] = saved["written"].clone();
+    }
     if let Some(saved) = checkpoint {
         row["packing"] = saved["packing"].clone();
     }
@@ -967,6 +980,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         Ok(data) => {
             if let Some(fields) = row.as_object_mut() {
                 fields.remove("packing");
+                fields.remove("written");
             }
             row["state"] = json!("done");
             row["result"] = data.clone()
@@ -996,30 +1010,14 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
                 .unwrap_or_default()
                 .to_string_lossy()
         };
-        writeln!(
-            fs::OpenOptions::new()
-                .append(true)
-                .open(root.join("README.md"))?,
+        let readme = format!(
             "| [{}](<{}>) | {} | {} | {} | {} | {} |",
-            r.tag,
-            link,
-            r.date,
-            s(data, "kind"),
-            data["count"],
-            data["bytes"],
-            message
-        )?;
-        writeln!(
-            fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(root.join("Download-Report.md"))?,
-            "\n- {} · {} · {} · {}",
-            r.tag,
-            message,
-            data["bytes"],
-            data["path"]
-        )?;
+            r.tag, link, r.date, s(data, "kind"), data["count"], data["bytes"], message
+        );
+        let report = format!("\n- {} · {} · {} · {}", r.tag, message, data["bytes"], data["path"]);
+        removal::append_report(&root, &mut row, "README.md", &readme)?;
+        removal::append_report(&root, &mut row, "Download-Report.md", &report)?;
+        save(app, &j.id, &row)?;
     }
     result
 }

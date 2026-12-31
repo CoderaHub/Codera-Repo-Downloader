@@ -96,6 +96,24 @@ impl Checkpoint {
         ))
     }
 
+    // A stopped job may own both a workspace and an unpublished archive,
+    // or a verified archive after a crash between rename and history save.
+    pub(super) fn discard(&self, folder: &Path, engine: &str) -> Result<()> {
+        let (target, temp) = self.paths(folder, engine)?;
+        let published = present(&target, false)?;
+        let staged = present(&temp, false)?;
+        if published {
+            ensure!(!staged && audit_zip(&target)? == self.hashes, "Archive changed");
+        }
+        cleanup(folder, &self.hashes)?;
+        if published {
+            fs::remove_file(target)?;
+        } else if staged {
+            fs::remove_file(temp)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn check_new(&self, folder: &Path, engine: &str) -> Result<()> {
         let (target, temp) = self.paths(folder, engine)?;
         ensure!(
