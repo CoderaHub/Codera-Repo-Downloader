@@ -44,25 +44,28 @@ pub(crate) struct Spec {
     #[serde(default, rename = "resolvedRoot")]
     pub(crate) resolved_root: String,
 }
+pub(crate) fn validate_params(kind: &str, repo: &str, revision: &str, account: &str) -> Result<()> {
+    ensure!(
+        matches!(kind, "models" | "datasets" | "spaces"),
+        "Unknown Hub type"
+    );
+    ensure!(
+        (1..=2).contains(&repo.split('/').count()) && repo.split('/').all(identifier),
+        "Invalid Hub repository"
+    );
+    ensure!(
+        revision.len() <= 200 && revision.split('/').all(identifier),
+        "Invalid revision"
+    );
+    ensure!(
+        account.is_empty() || identifier(account),
+        "Invalid account"
+    );
+    Ok(())
+}
 impl Spec {
     fn validate(&self) -> Result<()> {
-        ensure!(
-            matches!(self.kind.as_str(), "models" | "datasets" | "spaces"),
-            "Unknown Hub type"
-        );
-        ensure!(
-            (1..=2).contains(&self.repo.split('/').count()) && self.repo.split('/').all(identifier),
-            "Invalid Hub repository"
-        );
-        ensure!(
-            self.revision.len() <= 200 && self.revision.split('/').all(identifier),
-            "Invalid revision"
-        );
-        ensure!(
-            self.account.is_empty() || identifier(&self.account),
-            "Invalid account"
-        );
-        Ok(())
+        validate_params(&self.kind, &self.repo, &self.revision, &self.account)
     }
     fn base(&self) -> String {
         let prefix = match self.kind.as_str() {

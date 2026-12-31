@@ -214,20 +214,28 @@ export function SettingsFile({ l, note }: Feedback) {
       )
         throw Error("Invalid settings");
       const profiles = Object.fromEntries(
-        Object.entries(raw.profiles).map(([name, v]) => [
-          name,
-          checked(v, dir),
-        ]),
+        Object.entries(raw.profiles)
+          .filter(([name]) => !["__proto__", "constructor", "prototype"].includes(name))
+          .map(([name, v]) => [name, checked(v, dir)]),
       );
       const cfg = checked(raw.cfg, dir);
       const limit = [1, 2, 3, 4, 6, 99999].includes(raw.limit) ? raw.limit : 1;
+      let gradient: string | undefined;
+      if (typeof raw.gradient === "string" && raw.gradient.length <= 512) {
+        try {
+          const parsedGrad = JSON.parse(raw.gradient);
+          if (parsedGrad && typeof parsedGrad === "object" && !Array.isArray(parsedGrad)) {
+            gradient = raw.gradient;
+          }
+        } catch {}
+      }
       stage({
         cfg,
         profiles,
         dark: raw.dark,
         limit,
         language: raw.language,
-        gradient: raw.gradient,
+        gradient,
       });
     } catch (e) {
       note(String(e));

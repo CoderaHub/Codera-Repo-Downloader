@@ -394,7 +394,9 @@ pub async fn open_folder(path: String) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer.exe")
+        let system_root = std::env::var_os("SystemRoot").ok_or("Missing SystemRoot")?;
+        let explorer = PathBuf::from(system_root).join("explorer.exe");
+        std::process::Command::new(explorer)
             .arg(&target)
             .creation_flags(0x08000000)
             .spawn()
@@ -636,6 +638,8 @@ pub async fn repo_diff(
                 .unwrap_or_else(|| branch.clone())
         };
 
+        hf::validate_params(&kind, &repo, &target_ref, &account)?;
+
         let c = hf::client_hf_pub()?;
         let key = hf::token_pub(&app, &account)?;
         let data = hf::api_pub(
@@ -723,7 +727,7 @@ pub async fn repo_backup_before_replace(
             if !hf::regular(&src, false)? {
                 continue;
             }
-            let dst = recovery_dir.join(rel.replace('/', "\\"));
+            let dst = hf::child(&recovery_dir, &rel, false)?;
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -748,9 +752,11 @@ pub async fn repo_link_folder(
     tauri::async_runtime::spawn_blocking(move || -> Result<LinkResult> {
         let dir = PathBuf::from(&root);
         ensure!(dir.is_absolute() && hf::regular(&dir, true)?, "Invalid folder");
+        hf::validate_params(&kind, &repo, &branch, "")?;
         ensure!(
-            matches!(kind.as_str(), "models" | "datasets" | "spaces"),
-            "Invalid repository type"
+            revision.is_empty()
+                || (revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Invalid revision"
         );
         let (local_files, _) = scan_local_tree(&dir)?;
         let total_bytes: u64 = local_files.values().map(|f| f.size).sum();
@@ -897,5 +903,17 @@ mod tests {
         );
         assert_eq!(diff.transfer_bytes, 0);
         assert_eq!(diff.actionable_count, 0);
+    }
+
+    #[test]
+    fn rejects_invalid_repo_sync_params() {
+        assert!(hf::validate_params("models", "TelegramMessenger/TinyASR", "main", "").is_ok());
+        assert!(hf::validate_params("models", "gpt2", "0".repeat(40).as_str(), "user_1").is_ok());
+        assert!(hf::validate_params("models/../api", "o/r", "main", "").is_err());
+        assert!(hf::validate_params("models", "o/r/extra", "main", "").is_err());
+        assert!(hf::validate_params("models", "../secret", "main", "").is_err());
+        assert!(hf::validate_params("models", "o/r", "main?foo=bar", "").is_err());
+        assert!(hf::validate_params("models", "o/r", "main", "../bad").is_err());
+        assert!(hf::validate_params("other", "o/r", "main", "").is_err());
     }
 }

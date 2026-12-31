@@ -691,6 +691,7 @@ fn execute_journal(db: &mut rusqlite::Connection, journal: &mut OrganizeJournal)
     // Plan strictly requires: verify post-move against pre-inventory BEFORE updating DB & BEFORE removing staging wrapper!
     // Temporarily exclude staging_wrapper when scanning `root`, verifying staging wrapper contains zero remaining repo files!
     let mut warnings = Vec::new();
+    let mut verified_counts: Option<(usize, usize, usize)> = None;
     if journal.phase == "verifying_post" {
         let mut actual_map = BTreeMap::new();
         let mut actual_empty = Vec::new();
@@ -759,6 +760,7 @@ fn execute_journal(db: &mut rusqlite::Connection, journal: &mut OrganizeJournal)
                 warnings: rb_warnings,
             });
         }
+        verified_counts = Some((matched, mismatched, missing));
         journal.phase = "updating_db".into();
         save_journal(db, journal)?;
     }
@@ -780,9 +782,12 @@ fn execute_journal(db: &mut rusqlite::Connection, journal: &mut OrganizeJournal)
         save_journal(db, journal)?;
     }
 
-    // Final exact verification snapshot of root
-    let (matched, mismatched, missing) =
-        verify_inventory_exact(&root, &journal.plan.files, &journal.plan.empty_dirs)?;
+    // Reuse Phase 3 SHA-256 verification when it already ran in this execution;
+    // only rescan when resuming from updating_db or cleaning_wrappers.
+    let (matched, mismatched, missing) = match verified_counts {
+        Some(counts) => counts,
+        None => verify_inventory_exact(&root, &journal.plan.files, &journal.plan.empty_dirs)?,
+    };
     Ok(OrganizeResult {
         id: journal.id.clone(),
         status: "completed".into(),
@@ -896,7 +901,19 @@ pub async fn organize_preview(
             conflicts,
             rollback_plan,
         };
-        PLANS.lock().unwrap().insert(plan.id.clone(), plan);
+        {
+            let mut plans = PLANS.lock().unwrap_or_else(|e| e.into_inner());
+            let root_norm = plan.root.replace('/', "\\").to_lowercase();
+            plans.retain(|_, existing| existing.root.replace('/', "\\").to_lowercase() != root_norm);
+            while plans.len() >= 8 {
+                if let Some(oldest) = plans.keys().next().cloned() {
+                    plans.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            plans.insert(plan.id.clone(), plan);
+        }
         Ok(preview)
     })
     .await
@@ -912,7 +929,7 @@ pub async fn organize_apply(
     tauri::async_runtime::spawn_blocking(move || -> Result<OrganizeResult> {
         let plan = PLANS
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .remove(&plan_id)
             .context("Preview expired. Run preview again.")?;
         ensure!(

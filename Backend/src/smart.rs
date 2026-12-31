@@ -670,7 +670,7 @@ pub async fn smart_shortcut(root: String, repo: String, windows: bool) -> Result
         let shell=PathBuf::from(std::env::var_os("SystemRoot").context("Missing Windows directory")?).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
         let result=std::process::Command::new(shell).creation_flags(0x08000000)
         .args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop';$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:GRA_LINK);$s.TargetPath=$env:GRA_EXE;$s.WorkingDirectory=Split-Path -LiteralPath $env:GRA_EXE;$s.Arguments='--verify-folder '+[char]34+$env:GRA_ROOT+[char]34+' '+$env:GRA_REPO+$env:GRA_POLICY;$s.Save()"#])
-        .env("GRA_POLICY",if windows {" --windows-x64"} else {""}).env("GRA_LINK",&temp).env("GRA_ROOT",dir.canonicalize()?.display().to_string().trim_start_matches(r"\\?\")).env("GRA_REPO",repo).env("GRA_EXE",target)
+        .env("GRA_POLICY",if windows {" --windows-x64"} else {""}).env("GRA_LINK",&temp).env("GRA_ROOT",dir.canonicalize()?.display().to_string().trim_start_matches(r"\\?\").trim_end_matches('\\')).env("GRA_REPO",repo).env("GRA_EXE",target)
         .output()?;
         ensure!(result.status.success(),"Could not create Windows shortcut");
         fs::hard_link(&temp,&link)?;

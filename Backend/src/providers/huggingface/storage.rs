@@ -8,14 +8,14 @@ static ROOT_LOCKS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::de
 pub(crate) struct RootLockGuard(PathBuf);
 impl Drop for RootLockGuard {
     fn drop(&mut self) {
-        ROOT_LOCKS.lock().unwrap().remove(&self.0);
+        ROOT_LOCKS.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
     }
 }
 
 pub(crate) fn try_lock_root(path: &Path) -> Result<RootLockGuard> {
     let key = PathBuf::from(path.to_string_lossy().replace('/', "\\").to_lowercase());
     ensure!(
-        ROOT_LOCKS.lock().unwrap().insert(key.clone()),
+        ROOT_LOCKS.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()),
         "Another operation is accessing this repository folder"
     );
     Ok(RootLockGuard(key))
