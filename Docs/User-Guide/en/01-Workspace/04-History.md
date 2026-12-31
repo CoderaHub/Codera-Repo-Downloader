@@ -2,7 +2,7 @@
 
 | Section | Language | Applies To | Other Languages |
 |:---:|:---:|:---:|:---:|
-| [Workspace](README.md) | English | `v0.0.4 · Build 26123102` | [العربية](../../ar/01-Workspace/04-History.md) · [Русский](../../ru/01-Workspace/04-History.md) |
+| [Workspace](README.md) | English | `v0.0.4 · Build 26123103` | [العربية](../../ar/01-Workspace/04-History.md) · [Русский](../../ru/01-Workspace/04-History.md) |
 
 ## Overview
 

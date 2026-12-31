@@ -2,7 +2,7 @@
 
 | Раздел | Язык | Версия | Другие языки |
 |:---:|:---:|:---:|:---:|
-| [GitHub](README.md) | Русский | `v0.0.4 · Build 26123102` | [العربية](../../ar/02-GitHub/03-Developer-Tools.md) · [English](../../en/02-GitHub/03-Developer-Tools.md) |
+| [GitHub](README.md) | Русский | `v0.0.4 · Build 26123103` | [العربية](../../ar/02-GitHub/03-Developer-Tools.md) · [English](../../en/02-GitHub/03-Developer-Tools.md) |
 
 ## Обзор
 

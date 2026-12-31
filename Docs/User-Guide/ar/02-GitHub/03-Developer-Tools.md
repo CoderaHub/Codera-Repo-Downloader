@@ -2,7 +2,7 @@
 
 | القسم | اللغة | الإصدار | لغات أخرى |
 |:---:|:---:|:---:|:---:|
-| [GitHub](README.md) | العربية | `v0.0.4 · Build 26123102` | [English](../../en/02-GitHub/03-Developer-Tools.md) · [Русский](../../ru/02-GitHub/03-Developer-Tools.md) |
+| [GitHub](README.md) | العربية | `v0.0.4 · Build 26123103` | [English](../../en/02-GitHub/03-Developer-Tools.md) · [Русский](../../ru/02-GitHub/03-Developer-Tools.md) |
 
 ## نظرة عامة
 

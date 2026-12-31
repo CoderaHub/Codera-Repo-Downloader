@@ -2,7 +2,7 @@
 
 | Section | Language | Applies To | Other Languages |
 |:---:|:---:|:---:|:---:|
-| [Workspace](README.md) | English | `v0.0.4 · Build 26123102` | [العربية](../../ar/01-Workspace/05-Statistics.md) · [Русский](../../ru/01-Workspace/05-Statistics.md) |
+| [Workspace](README.md) | English | `v0.0.4 · Build 26123103` | [العربية](../../ar/01-Workspace/05-Statistics.md) · [Русский](../../ru/01-Workspace/05-Statistics.md) |
 
 ## Overview
 

@@ -2,7 +2,7 @@
 
 مستكشف نماذج وبيانات ومساحات Hugging Face وصفحة متابعة Hugging Face المستقلة.
 
-**اللغة:** العربية · **الإصدار:** `v0.0.4 · Build 26123102` · **لغات أخرى:** [English](../../en/03-Hugging-Face/README.md) · [Русский](../../ru/03-Hugging-Face/README.md)
+**اللغة:** العربية · **الإصدار:** `v0.0.4 · Build 26123103` · **لغات أخرى:** [English](../../en/03-Hugging-Face/README.md) · [Русский](../../ru/03-Hugging-Face/README.md)
 
 | # | الموضوع | الملخص |
 |:---:|:---|:---|

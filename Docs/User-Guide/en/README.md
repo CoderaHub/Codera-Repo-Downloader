@@ -3,9 +3,9 @@
 > [!NOTE]
 > This modular guide mirrors the app's exact 4 sidebar sections and in-app Mind Map (16 topics).
 
-A clean, modular Markdown guide organized by the app's actual 4 sidebar sections (**Workspace**, **GitHub**, **Hugging Face**, **Preferences**) and 16 independent topic files for **Codera Repo Downloader** (`v0.0.4` · `Build 26123102`).
+A clean, modular Markdown guide organized by the app's actual 4 sidebar sections (**Workspace**, **GitHub**, **Hugging Face**, **Preferences**) and 16 independent topic files for **Codera Repo Downloader** (`v0.0.4` · `Build 26123103`).
 
-**Applies To:** `v0.0.4 · Build 26123102` · **Other Languages:** [العربية](../ar/README.md) · [Русский](../ru/README.md)
+**Applies To:** `v0.0.4 · Build 26123103` · **Other Languages:** [العربية](../ar/README.md) · [Русский](../ru/README.md)
 
 ---
 

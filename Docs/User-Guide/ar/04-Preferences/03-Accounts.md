@@ -2,7 +2,7 @@
 
 | القسم | اللغة | الإصدار | لغات أخرى |
 |:---:|:---:|:---:|:---:|
-| [التفضيلات (Preferences)](README.md) | العربية | `v0.0.4 · Build 26123102` | [English](../../en/04-Preferences/03-Accounts.md) · [Русский](../../ru/04-Preferences/03-Accounts.md) |
+| [التفضيلات (Preferences)](README.md) | العربية | `v0.0.4 · Build 26123103` | [English](../../en/04-Preferences/03-Accounts.md) · [Русский](../../ru/04-Preferences/03-Accounts.md) |
 
 ## نظرة عامة
 

@@ -2,7 +2,7 @@
 
 | Section | Language | Applies To | Other Languages |
 |:---:|:---:|:---:|:---:|
-| [Hugging Face](README.md) | English | `v0.0.4 · Build 26123102` | [العربية](../../ar/03-Hugging-Face/02-Hugging-Face-Watchlist.md) · [Русский](../../ru/03-Hugging-Face/02-Hugging-Face-Watchlist.md) |
+| [Hugging Face](README.md) | English | `v0.0.4 · Build 26123103` | [العربية](../../ar/03-Hugging-Face/02-Hugging-Face-Watchlist.md) · [Русский](../../ru/03-Hugging-Face/02-Hugging-Face-Watchlist.md) |
 
 ## Overview
 

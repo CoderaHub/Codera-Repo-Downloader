@@ -2,7 +2,7 @@
 
 | Section | Language | Applies To | Other Languages |
 |:---:|:---:|:---:|:---:|
-| [Preferences](README.md) | English | `v0.0.4 · Build 26123102` | [العربية](../../ar/04-Preferences/01-Presets.md) · [Русский](../../ru/04-Preferences/01-Presets.md) |
+| [Preferences](README.md) | English | `v0.0.4 · Build 26123103` | [العربية](../../ar/04-Preferences/01-Presets.md) · [Русский](../../ru/04-Preferences/01-Presets.md) |
 
 ## Overview
 

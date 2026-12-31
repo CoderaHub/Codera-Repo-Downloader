@@ -1,6 +1,6 @@
 # Codera Repo Downloader — Multilingual User Guide
 
-**Version:** `v0.0.4 · Build 26123102` · **Format:** Modular GitHub Flavored Markdown
+**Version:** `v0.0.4 · Build 26123103` · **Format:** Modular GitHub Flavored Markdown
 
 Organized strictly by the app's **4 real sidebar sections** (**Workspace**, **GitHub**, **Hugging Face**, **Preferences**) and **16 distinct topics** — including separate **GitHub Watchlist** and **Hugging Face Watchlist** guides.
 

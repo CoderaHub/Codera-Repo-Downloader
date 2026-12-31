@@ -2,7 +2,7 @@
 
 GitHub repository archiving, dedicated GitHub Watchlist, and optional GitHub CLI developer tools.
 
-**Language:** English · **Applies To:** `v0.0.4 · Build 26123102` · **Other Languages:** [العربية](../../ar/02-GitHub/README.md) · [Русский](../../ru/02-GitHub/README.md)
+**Language:** English · **Applies To:** `v0.0.4 · Build 26123103` · **Other Languages:** [العربية](../../ar/02-GitHub/README.md) · [Русский](../../ru/02-GitHub/README.md)
 
 | # | Topic | Summary |
 |:---:|:---|:---|

@@ -2,7 +2,7 @@
 
 | القسم | اللغة | الإصدار | لغات أخرى |
 |:---:|:---:|:---:|:---:|
-| [GitHub](README.md) | العربية | `v0.0.4 · Build 26123102` | [English](../../en/02-GitHub/02-GitHub-Watchlist.md) · [Русский](../../ru/02-GitHub/02-GitHub-Watchlist.md) |
+| [GitHub](README.md) | العربية | `v0.0.4 · Build 26123103` | [English](../../en/02-GitHub/02-GitHub-Watchlist.md) · [Русский](../../ru/02-GitHub/02-GitHub-Watchlist.md) |
 
 ## نظرة عامة
 

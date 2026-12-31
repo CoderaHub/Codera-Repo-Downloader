@@ -2,7 +2,7 @@
 
 | Раздел | Язык | Версия | Другие языки |
 |:---:|:---:|:---:|:---:|
-| [Параметры (Preferences)](README.md) | Русский | `v0.0.4 · Build 26123102` | [العربية](../../ar/04-Preferences/01-Presets.md) · [English](../../en/04-Preferences/01-Presets.md) |
+| [Параметры (Preferences)](README.md) | Русский | `v0.0.4 · Build 26123103` | [العربية](../../ar/04-Preferences/01-Presets.md) · [English](../../en/04-Preferences/01-Presets.md) |
 
 ## Обзор
 

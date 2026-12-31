@@ -1,8 +1,8 @@
 # Codera Repo Downloader
 
-**Windows desktop application** · v0.0.4 · Build 26123102 · English, Arabic and Russian
+**Windows desktop application** · v0.0.4 · Build 26123103 · English, Arabic and Russian
 
-[Get started](#get-started) · [Build from source](#build-from-source) · [Documentation](Docs/README.md) · [User Guide (AR/EN/RU)](Docs/User-Guide/README.md) · [Account setup](Docs/OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](Docs/README.ar.md)
+[Download for Windows](https://github.com/CoderaHub/Codera-Repo-Downloader/releases/latest) · [Get started](#get-started) · [Build from source](#build-from-source) · [Documentation](Docs/README.md) · [User Guide (AR/EN/RU)](Docs/User-Guide/README.md) · [Account setup](Docs/OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](Docs/README.ar.md)
 
 Download GitHub releases, source snapshots and selected Hugging Face files from one Windows workspace. Both services share a queue and a searchable library. Credentials and network requests stay separate.
 
@@ -72,7 +72,7 @@ Release previews reuse recent metadata for up to a minute within the same accoun
 Use Windows with Git, Node.js and npm, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, a Windows SDK and WebView2. Prepare a shared development cache with a populated `rust\cargo` directory. The launcher uses Cargo in offline mode.
 
 ```powershell
-git clone https://github.com/Abdulrahman3M/Codera-Repo-Downloader.git
+git clone https://github.com/CoderaHub/Codera-Repo-Downloader.git
 Set-Location Codera-Repo-Downloader
 $env:DEV_CACHE = Read-Host "Shared development cache path"
 .\Run-Dev.cmd dev

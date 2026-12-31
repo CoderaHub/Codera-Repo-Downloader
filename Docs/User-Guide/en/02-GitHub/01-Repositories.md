@@ -2,7 +2,7 @@
 
 | Section | Language | Applies To | Other Languages |
 |:---:|:---:|:---:|:---:|
-| [GitHub](README.md) | English | `v0.0.4 · Build 26123102` | [العربية](../../ar/02-GitHub/01-Repositories.md) · [Русский](../../ru/02-GitHub/01-Repositories.md) |
+| [GitHub](README.md) | English | `v0.0.4 · Build 26123103` | [العربية](../../ar/02-GitHub/01-Repositories.md) · [Русский](../../ru/02-GitHub/01-Repositories.md) |
 
 ## Overview
 

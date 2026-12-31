@@ -2,7 +2,7 @@
 
 | Раздел | Язык | Версия | Другие языки |
 |:---:|:---:|:---:|:---:|
-| [Рабочая область (Workspace)](README.md) | Русский | `v0.0.4 · Build 26123102` | [العربية](../../ar/01-Workspace/01-New-Download.md) · [English](../../en/01-Workspace/01-New-Download.md) |
+| [Рабочая область (Workspace)](README.md) | Русский | `v0.0.4 · Build 26123103` | [العربية](../../ar/01-Workspace/01-New-Download.md) · [English](../../en/01-Workspace/01-New-Download.md) |
 
 ## Обзор
 

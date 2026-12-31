@@ -2,7 +2,7 @@
 
 Core workspace tools: New Download, Queue, Library, and Activity (History, Statistics, Logs, Reports).
 
-**Language:** English · **Applies To:** `v0.0.4 · Build 26123102` · **Other Languages:** [العربية](../../ar/01-Workspace/README.md) · [Русский](../../ru/01-Workspace/README.md)
+**Language:** English · **Applies To:** `v0.0.4 · Build 26123103` · **Other Languages:** [العربية](../../ar/01-Workspace/README.md) · [Русский](../../ru/01-Workspace/README.md)
 
 | # | Topic | Summary |
 |:---:|:---|:---|

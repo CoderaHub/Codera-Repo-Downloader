@@ -2,7 +2,7 @@
 
 | القسم | اللغة | الإصدار | لغات أخرى |
 |:---:|:---:|:---:|:---:|
-| [مساحة العمل (Workspace)](README.md) | العربية | `v0.0.4 · Build 26123102` | [English](../../en/01-Workspace/04-History.md) · [Русский](../../ru/01-Workspace/04-History.md) |
+| [مساحة العمل (Workspace)](README.md) | العربية | `v0.0.4 · Build 26123103` | [English](../../en/01-Workspace/04-History.md) · [Русский](../../ru/01-Workspace/04-History.md) |
 
 ## نظرة عامة
 

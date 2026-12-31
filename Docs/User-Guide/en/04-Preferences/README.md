@@ -2,7 +2,7 @@
 
 Presets, global Settings, isolated Accounts, and Navigation/sidebar customization.
 
-**Language:** English · **Applies To:** `v0.0.4 · Build 26123102` · **Other Languages:** [العربية](../../ar/04-Preferences/README.md) · [Русский](../../ru/04-Preferences/README.md)
+**Language:** English · **Applies To:** `v0.0.4 · Build 26123103` · **Other Languages:** [العربية](../../ar/04-Preferences/README.md) · [Русский](../../ru/04-Preferences/README.md)
 
 | # | Topic | Summary |
 |:---:|:---|:---|

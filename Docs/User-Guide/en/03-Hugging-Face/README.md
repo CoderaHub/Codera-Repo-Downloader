@@ -2,7 +2,7 @@
 
 Hub Explorer (Models, Datasets, Spaces) and dedicated Hugging Face Watchlist.
 
-**Language:** English · **Applies To:** `v0.0.4 · Build 26123102` · **Other Languages:** [العربية](../../ar/03-Hugging-Face/README.md) · [Русский](../../ru/03-Hugging-Face/README.md)
+**Language:** English · **Applies To:** `v0.0.4 · Build 26123103` · **Other Languages:** [العربية](../../ar/03-Hugging-Face/README.md) · [Русский](../../ru/03-Hugging-Face/README.md)
 
 | # | Topic | Summary |
 |:---:|:---|:---|
