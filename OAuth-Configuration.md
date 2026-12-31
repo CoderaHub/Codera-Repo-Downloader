@@ -1,6 +1,6 @@
 # إعداد تسجيل الدخول إلى GitHub
 
-يستخدم برنامج GitHub Release Archivist تسجيل `OAuth App` باسم **CoderaHub Release Archivist**. معرّف العميل العام للنسخة الأصلية هو `Ov23lik3vMPI99nWvsDM`. يدير مالك التطبيق التسجيل من [إعدادات المطورين في GitHub](https://github.com/settings/developers). لا تحتاج إلى فتح صفحة الإدارة أو نسخ المعرّف عند استخدام البرنامج.
+يستخدم برنامج Codera Repo Downloader تسجيل `OAuth App` باسم **CoderaHub Release Archivist**. معرّف العميل العام للنسخة الأصلية هو `Ov23lik3vMPI99nWvsDM`. يدير مالك التطبيق التسجيل من [إعدادات المطورين في GitHub](https://github.com/settings/developers). لا تحتاج إلى فتح صفحة الإدارة أو نسخ المعرّف عند استخدام البرنامج.
 
 ## تسجيل الدخول للمستخدم
 

@@ -1,12 +1,25 @@
-![GitHub Release Archivist — Download releases. Verify files. Keep a local archive.](Frontend/cover.png)
+# Codera Repo Downloader
 
-# GitHub Release Archivist
-
-**Windows desktop application** · v0.0.2 · Build 26123001 · English, Arabic and Russian
+**Windows desktop application** · v0.0.3 · Build 26123101 · English, Arabic and Russian
 
 [Get started](#get-started) · [Build from source](#build-from-source) · [Account setup](OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](README.ar.md)
 
-Keep the releases you depend on, even when a project ships hundreds of files. GitHub Release Archivist turns a repository link into a local collection of selected binaries, source snapshots, release notes and verification reports.
+Download GitHub releases, source snapshots and selected Hugging Face files from one Windows workspace. Both services share a queue and a searchable library. Credentials and network requests stay separate.
+
+![Codera Repo Downloader v0.0.3 on Windows](Frontend/cover.png)
+
+## Choose a source
+
+**New download** detects the service from a full URL. For a short name, choose the service explicitly. Queue projects in order, move one to the front or schedule it for local time. Scheduling runs inside the application. An overdue job becomes eligible when you reopen it. Paused jobs still require a resume.
+
+**Hub Explorer** searches models, datasets and Spaces. Analyze a revision to see sizes, the repository card and the exact commit. Check individual files or choose **Only matching** after filtering. Review the selected total before adding a job. Hidden selections must be cleared or brought back into view.
+
+- Native transfers verify Git blobs or published LFS checksums. Files are kept under the repository and commit. Optional Zip output is a separate copy.
+- To index a local snapshot, choose its exact directory and revision, select files and enable **Verify and import destination**. No missing files are downloaded in this mode.
+- Choose **Update** in Library to review the last selection. Matching content can be reused after verification. Previous snapshots are preserved. The watchlist checks branches while the application is running.
+- Public access requires no token. For gated repositories obtain permission from the publisher and use a read token in **Settings → Accounts**. Windows protection is used for saved tokens. The optional hf command line client requires a separate installation, the default layout and unlimited speed.
+
+**Activity** groups history, statistics, logs and reports. **Settings** groups preferences, accounts, presets and navigation. Collapse sections from their headings or customize the visible shortcuts under Navigation.
 
 ## Get started
 
@@ -29,7 +42,7 @@ Open **Library → Update** for a saved project or **Smart Archive Update** for 
 
 ## Inside the workspace
 
-![The in-app guide connects eleven tools in the Windows workspace](Frontend/guide.png)
+![The in-app guide connects fifteen topics in the Windows workspace](Frontend/guide.png)
 
 | Area | What you can do |
 |:---:|:---:|
@@ -68,30 +81,29 @@ $env:DEV_CACHE = Read-Host "Shared development cache path"
 |:---:|:---:|
 | `Run-Dev.cmd dev` | Start the Tauri development window. |
 | `Run-Dev.cmd test-local` | Check TypeScript, build the frontend and run offline Rust tests. |
-| `Run-Dev.cmd test` | Include live public GitHub integration tests. These consume API quota. |
+| `Run-Dev.cmd test` | Include live public GitHub and Hugging Face integration tests. These consume API quota. |
 
 The launcher stages a disposable workspace outside the source tree. Shared Node dependencies and Cargo outputs stay in the development cache. The fixed WebView2 distribution runtime is excluded from Git. See [distribution requirements](AGENTS.md) before packaging.
 
 ## Project structure
 
-- [Rust backend](Backend/src) handles GitHub requests, credentials, transfers, storage and archive verification.
+- [Rust backend](Backend/src) handles GitHub and Hugging Face requests, credentials, transfers, storage and archive verification.
 - [React frontend](Frontend/src) provides the multilingual TypeScript interface hosted by Tauri v2.
 - [Versioning](Versioning) contains the build launcher, manifests, [change history](Versioning/Changelog.md) and [verification notes](Versioning/Verification.ar.md).
 
-GitHub Release Archivist is an independent desktop project. It is not affiliated with or endorsed by GitHub.
+Codera Repo Downloader is an independent desktop project with no affiliation to GitHub or Hugging Face.
 
 ## License and checks
 
 Original code is dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at your option.
 See [dependency and brand review](THIRD-PARTY-NOTICES.md) and [contributing](CONTRIBUTING.md).
-This independent application is not affiliated with GitHub.
 
 ## Single-file portable build
 
 Copy the Windows x64 EXE alone. First launch extracts the embedded runtime to
 `%LOCALAPPDATA%\GitHubReleaseArchivist\Runtime`. Allow 1.1 GiB of free space.
 Startup works offline, checks file hashes and repairs damage using the EXE.
-User data remains separate. GitHub transfers require network access.
+User data remains separate. Online transfers require network access.
 
 For an explicitly requested build, place the complete Microsoft Fixed Version
 x64 runtime in webview2/ and run `Versioning\Build.ps1 -Mode Portable`.
