@@ -826,6 +826,9 @@ function App() {
   const lock = useRef(new Set<string>()),
     suspended = useRef(new Set<string>()),
     power = useRef(false);
+  const [hubPending, setHubPending] = useState(0);
+  const hubBusy = useRef(0);
+  hubBusy.current = hubPending;
   const [shutdown, setShutdown] = useState(false);
   useEffect(() => {
     if (hist.isSuccess || hist.error)
@@ -976,7 +979,7 @@ function App() {
           pack((old) => ({ ...old, [id]: false }));
           for (const [key, value] of samples)
             if (value.id === id) samples.delete(key);
-          if (power.current && !store.getState().queue.length) {
+          if (power.current && !hubBusy.current && !store.getState().queue.length) {
             power.current = false;
             setShutdown(false);
             invoke("shutdown_after_queue").catch((e) => note(String(e)));
@@ -1910,7 +1913,7 @@ function App() {
               >
                 <I size={18} />
                 {n}
-                {k === 1 && <em>{batches.length}</em>}
+                {k === 1 && <em>{batches.length + hubPending}</em>}
               </button>
             </React.Fragment>
           );
@@ -1920,7 +1923,7 @@ function App() {
       </aside>
       <div className="tabs">
         <button className="queue-tab" aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
-          <Layers size={17} /> {nav[1]} <span className="tab-count">{batches.length}</span>
+          <Layers size={17} /> {nav[1]} <span className="tab-count">{batches.length + hubPending}</span>
         </button>
         {visibleTabs.map(
           (batch) => {
@@ -2631,7 +2634,7 @@ function App() {
         <div hidden={tab !== 6}>
           <Repository dir={c.dir} />
         </div>
-        <div hidden={tab !== 12}><Hub dir={c.dir} l={l} /></div>
+        <Hub dir={c.dir} l={l} tab={tab} held={paused} onPending={setHubPending} />
         <Watchlist
           visible={tab === 7}
           language={i.language}
