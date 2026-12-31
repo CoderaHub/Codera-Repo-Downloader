@@ -76,7 +76,7 @@ export function TitleBar({
           v{import.meta.env.VITE_APP_VERSION}
         </button>
       </div>
-      <button title={l("Accounts","الحسابات","Аккаунты")} onClick={accounts}><UserRound size={21}/></button>
+      <button title={l("Accounts","الحسابات","Аккаунты")} onClick={accounts}><UserRound size={22}/></button>
       <GradientPicker {...gradient} />
       <details ref={menu} className="languages">
         <summary aria-label={l("Language", "اللغة", "Язык")}>
@@ -115,13 +115,13 @@ export function TitleBar({
       </button>
       <button aria-label={l("User guide", "دليل الاستخدام", "Руководство")}
         aria-pressed={guideOpen} onClick={guide}>
-        <BookOpen size={22} strokeWidth={2.65} />
+        <BookOpen size={22} strokeWidth={2.2} />
       </button>
       <button
         aria-label={l("Information", "معلومات البرنامج", "О программе")}
         onClick={about}
       >
-        <Info size={21} strokeWidth={2.65} />
+        <Info size={21} strokeWidth={2.2} />
       </button>
       <button
         aria-label={l("Minimize", "تصغير", "Свернуть")}

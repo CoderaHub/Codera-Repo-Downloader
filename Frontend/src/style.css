@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 .app :is(button, summary, [role=button], label.button) svg.lucide { stroke-width: 2.55; }
-.app .titlebar button svg.lucide { stroke-width: 2.65; }
-.app .titlebar :is(.lucide-book-open, .lucide-palette, .lucide-info, .lucide-languages) {
+.app .titlebar :is(button, summary) svg.lucide { stroke-width: 2.2; }
+.app .titlebar button.close svg.lucide { stroke-width: 2; }
+.app .titlebar :is(.lucide-user-round, .lucide-book-open, .lucide-palette, .lucide-info, .lucide-languages) {
   width: 22px;
   height: 22px;
   flex: none;
