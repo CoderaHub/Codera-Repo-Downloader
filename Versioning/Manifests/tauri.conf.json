@@ -1,6 +1,6 @@
 {
-  "productName": "Codera Repo Downloader v0.0.3",
-  "version": "0.0.3",
+  "productName": "Codera Repo Downloader v0.0.4",
+  "version": "0.0.4",
   "identifier": "io.github.coderahub.archivist",
   "build": {
     "frontendDist": "../dist",
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "Codera Repo Downloader v0.0.3",
+        "title": "Codera Repo Downloader v0.0.4",
         "width": 1220,
         "height": 830,
         "minWidth": 900,
