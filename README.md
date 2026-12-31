@@ -14,12 +14,12 @@ Download GitHub releases, source snapshots and selected Hugging Face files from 
 
 **Hub Explorer** searches models, datasets and Spaces. Analyze a revision to see sizes, the repository card and the exact commit. Check individual files or choose **Only matching** after filtering. Review the selected total before adding a job. Hidden selections must be cleared or brought back into view.
 
-- Native transfers verify Git blobs or published LFS checksums. Files are kept under the repository and commit. Optional Zip output is a separate copy.
+- Native transfers verify Git blobs or published LFS checksums. Choose full commit ID (default), 12-character short ID, or branch/tag + short ID for destination folder naming; colliding prefixes auto-extend and the exact destination path is previewed before starting. Optional Zip output is a separate copy.
 - To index a local snapshot, choose its exact directory and revision, select files and enable **Verify and import destination**. No missing files are downloaded in this mode.
 - Choose **Update** in Library to review the last selection. Matching content can be reused after verification. Previous snapshots are preserved. The watchlist checks branches while the application is running.
-- Public access requires no token. For gated repositories obtain permission from the publisher and use a read token in **Settings → Accounts**. Windows protection is used for saved tokens. The optional hf command line client requires a separate installation, the default layout and unlimited speed.
+- Public access requires no token. For gated repositories obtain permission from the publisher and use a read token in **Settings → Accounts**. Windows protection is used for saved tokens. The optional hf command line client requires a separate installation, the default layout, full commit ID and unlimited speed.
 
-**Activity** groups history, statistics, logs and reports. **Settings** groups preferences, accounts, presets and navigation. Collapse sections from their headings or customize the visible shortcuts under Navigation.
+**Activity** groups history, statistics, logs and reports. **GitHub** groups Repositories, Watchlist and Developer Tools. **Preferences** groups Presets and Settings. The **Toggle Sidebar** button sits next to **Menu** in the toolbar row. Projects show platform icons and localized type badges (Repository, Model, Dataset, Space) without internal prefixes. Binary sizes use unified base-1024 units (B, KiB, MiB, GiB, TiB) with two decimal places above bytes. GitHub repositories without published releases default to `{ProjectName} - Source`. Multi-file transfers display a collapsible folder tree, pinned active files, stabilized ETA, live project tab progress across pages, and persisted post-download summaries (start/end time, total and active transfer duration, average speed).
 
 ## Get started
 
