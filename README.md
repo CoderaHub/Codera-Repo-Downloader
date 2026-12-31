@@ -1,12 +1,12 @@
 # Codera Repo Downloader
 
-**Windows desktop application** · v0.0.3 · Build 26123101 · English, Arabic and Russian
+**Windows desktop application** · v0.0.4 · Build 26123101 · English, Arabic and Russian
 
 [Get started](#get-started) · [Build from source](#build-from-source) · [Documentation](Docs/README.md) · [User Guide (AR/EN/RU)](Docs/User-Guide/README.md) · [Account setup](Docs/OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](Docs/README.ar.md)
 
 Download GitHub releases, source snapshots and selected Hugging Face files from one Windows workspace. Both services share a queue and a searchable library. Credentials and network requests stay separate.
 
-![Codera Repo Downloader v0.0.3 on Windows](Frontend/cover.png)
+![Codera Repo Downloader v0.0.4 on Windows](Frontend/cover.png)
 
 ## Choose a source
 
