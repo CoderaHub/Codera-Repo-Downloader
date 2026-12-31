@@ -1,11 +1,12 @@
-export const NAV_LAYOUT_VERSION = 2;
+export const NAV_LAYOUT_VERSION = 3;
 export const DEFAULT_NAV_ORDER: number[][] = [
   [0, 1, 2, 3],
   [6, 7, 9],
   [12],
   [4, 5],
 ];
-export const DEFAULT_NAV_CLOSED: number[] = [1, 2, 3];
+export const DEFAULT_NAV_CLOSED: number[] = [0, 1, 2, 3];
+export const LEGACY_V2_CLOSED: number[] = [1, 2, 3];
 export const LEGACY_NAV_ORDER: number[][] = [
   [0, 1, 2, 3],
   [6, 9],
@@ -148,12 +149,26 @@ export function loadNavLayout(raw: string | null | undefined): NavLayout {
     };
   }
 
-  // Case B: v2 / 10-item layout — validate each group independently and repair only corrupt parts.
+  // Case B: v2 / v3 10-item layout — validate each group independently and repair only corrupt parts.
   const closed = sanitizeClosed(obj.closed, DEFAULT_NAV_CLOSED);
+  const rawVersion = typeof obj.version === "number" ? obj.version : 2;
   if (Array.isArray(rawOrder) && rawOrder.length === DEFAULT_NAV_ORDER.length) {
     const order = DEFAULT_NAV_ORDER.map((expected, idx) =>
       sameMemberSet(rawOrder[idx], expected) ? [...rawOrder[idx]] : [...expected],
     );
+    // Upgrade untouched v2 default (closed [1,2,3]) once to all-collapsed v3 default ([0,1,2,3]).
+    // Never override a user who customized v2 or already runs v3.
+    const untouchedV2Default =
+      rawVersion < NAV_LAYOUT_VERSION &&
+      hidden.length === 0 &&
+      order.every((g, idx) => sameExactArray(g, DEFAULT_NAV_ORDER[idx])) &&
+      sameExactArray(
+        [...closed].sort((a, b) => a - b),
+        [...LEGACY_V2_CLOSED].sort((a, b) => a - b),
+      );
+    if (untouchedV2Default) {
+      return defaultNavLayout();
+    }
     return { version: NAV_LAYOUT_VERSION, order, hidden, closed };
   }
 
