@@ -72,8 +72,8 @@ Release previews reuse recent metadata for up to a minute within the same accoun
 Use Windows with Git, Node.js and npm, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, a Windows SDK and WebView2. Prepare a shared development cache with a populated `rust\cargo` directory. The launcher uses Cargo in offline mode.
 
 ```powershell
-git clone https://github.com/Abdulrahman3M/GitHub-Release-Archivist.git
-Set-Location GitHub-Release-Archivist
+git clone https://github.com/Abdulrahman3M/Codera-Repo-Downloader.git
+Set-Location Codera-Repo-Downloader
 $env:DEV_CACHE = Read-Host "Shared development cache path"
 .\Run-Dev.cmd dev
 ```
