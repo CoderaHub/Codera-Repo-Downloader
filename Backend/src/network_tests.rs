@@ -38,7 +38,7 @@ mod tests {
         let c = Client::builder().no_proxy().build().unwrap();
         let result = tokio::time::timeout(
             Duration::from_secs(10),
-            transfer(&c, &a, &p, 1, 0, |_, _, _, _, _| {}),
+            transfer(&c, &a, &p, 1, 0, |_, _, _, _, _| {}, None),
         )
         .await
         .unwrap();
@@ -190,6 +190,7 @@ mod tests {
                 4,
                 0,
                 |_, _, _, _, _| {},
+                None,
             ),
         )
         .await??;
@@ -225,7 +226,7 @@ mod tests {
             .build()?;
         tokio::time::timeout(
             Duration::from_secs(8),
-            transfer(&c, &a, &path, 1, 0, |_, _, _, _, _| {}),
+            transfer(&c, &a, &path, 1, 0, |_, _, _, _, _| {}, None),
         )
         .await??;
         server.join().unwrap();
@@ -305,7 +306,7 @@ mod tests {
                 assert_eq!((n, total), (length, length));
                 completed += 1;
             }
-        }).await?;
+        }, None).await?;
         assert!(server.join().unwrap()?.contains("range: bytes=5-"));
         assert_eq!((completed, got), (1, expected));
         assert!(!validator.exists() && !root.join(".Source.zip.partial").exists());
@@ -337,6 +338,7 @@ mod tests {
             &c, &a, &output, 1, 0,
             || if part.metadata().is_ok_and(|m| m.len() == 4) { "cancel".into() } else { String::new() },
             |_, _, _, _, _| {},
+            None,
         )).await?;
         assert_eq!(result.unwrap_err().to_string(), "Cancelled");
         assert_eq!(fs::read(&part)?, b"test");

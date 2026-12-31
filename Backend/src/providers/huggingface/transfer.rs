@@ -24,6 +24,7 @@ async fn receive(
     app: &tauri::AppHandle,
     j: &Job,
     limit: u64,
+    tracker: &Arc<metrics::JobTracker>,
 ) -> Result<()> {
     let mut pos = if regular(part, false)? {
         part.metadata()?.len()
@@ -84,11 +85,15 @@ async fn receive(
         .open(part)?;
     let (start, base) = (Instant::now(), pos);
     let (mut tick, mut last) = (start, pos);
+    let mut tx_guard = Some(tracker.begin_transfer());
     progress(app, j, a, "downloading", pos, 0, 0);
     loop {
         if status(app, &j.id) == "pause" {
+            tx_guard.take();
+            let _pause = tracker.begin_pause();
             progress(app, j, a, "paused", pos, 0, 0);
             ready(app, &j.id).await?;
+            tx_guard = Some(tracker.begin_transfer());
         }
         ready(app, &j.id).await?;
         let chunk = tokio::select! {
@@ -98,6 +103,7 @@ async fn receive(
         let Some(b) = chunk else { break };
         ensure!(b.len() as u64 <= a.size - pos, "Excess data");
         file.write_all(&b)?;
+        tracker.add_transferred_bytes(b.len() as u64);
         pos += b.len() as u64;
         while limit > 0 && (pos - base) as f64 / limit as f64 > start.elapsed().as_secs_f64() {
             ready(app, &j.id).await?;
@@ -117,6 +123,7 @@ async fn receive(
             last = pos;
         }
     }
+    drop(tx_guard);
     ensure!(pos == a.size, "Stream interrupted");
     file.sync_all()?;
     Ok(())
@@ -127,17 +134,27 @@ async fn cli_file(
     spec: &Spec,
     key: &str,
     a: &Asset,
+    tracker: &Arc<metrics::JobTracker>,
 ) -> Result<()> {
     ensure!(
-        spec.folder.is_empty() && !spec.import && j.speed == 0,
-        "CLI needs the standard layout and unlimited speed"
+        spec.folder.is_empty()
+            && !spec.import
+            && j.speed == 0
+            && matches!(spec.revision_mode.as_str(), "" | "full")
+            && (spec.resolved_folder.is_empty() || spec.resolved_folder == spec.revision),
+        "CLI needs the standard full-revision layout and unlimited speed"
     );
     let id = j.id.clone();
     loop {
-        ready(app, &id).await?;
+        {
+            let _pause = (status(app, &id) == "pause").then(|| tracker.begin_pause());
+            ready(app, &id).await?;
+        }
         let (window, job, asset) = (app.clone(), j.clone(), a.clone());
         let prev = (Instant::now(), 0u64);
         let meter = Mutex::new(prev);
+        let tx_tracker = tracker.clone();
+        let _tx_guard = tracker.begin_transfer();
         let channel = tauri::ipc::Channel::new(move |body| {
             if let tauri::ipc::InvokeResponseBody::Json(line) = body {
                 if let Some(n) = line
@@ -146,7 +163,9 @@ async fn cli_file(
                     .and_then(|t| t.parse::<u64>().ok())
                 {
                     let mut p = meter.lock().unwrap();
-                    let speed = (n.saturating_sub(p.1) as f64
+                    let delta = n.saturating_sub(p.1);
+                    tx_tracker.add_transferred_bytes(delta);
+                    let speed = (delta as f64
                         / p.0.elapsed().as_secs_f64().max(0.01))
                         as u64;
                     *p = (Instant::now(), n);
@@ -187,24 +206,35 @@ async fn fetch_one(
     dir: PathBuf,
     key: Arc<String>,
     limit: u64,
+    tracker: Arc<metrics::JobTracker>,
 ) -> Result<(String, String, bool)> {
     let spec = j.hub.as_ref().unwrap();
     ready(&app, &j.id).await?;
     let path = child(&dir, &a.name, !spec.import)?;
     let owned = !path.exists();
+    if !owned {
+        tracker.add_reused_bytes(a.size);
+    }
     if owned {
         ensure!(!spec.import, "Missing local file: {}", a.name);
         let part = child(&dir, &partial(&j, &a.name), false)?;
         if spec.cli {
-            cli_file(&app, &j, spec, &key, &a).await?;
+            cli_file(&app, &j, spec, &key, &a, &tracker).await?;
         } else {
-            // A new revision can reuse verified content from an older immutable snapshot.
+            // A new revision can reuse verified content from an older immutable snapshot
+            // (legacy 40-char folders or folders identified by .codera-revision.json).
             if !part.exists() {
                 if let Some(parent) = dir.parent() {
                     for item in fs::read_dir(parent)?.flatten().take(128) {
                         if item.path() == dir
-                            || !hex(&item.file_name().to_string_lossy(), 40)
                             || !regular(&item.path(), true).unwrap_or(false)
+                        {
+                            continue;
+                        }
+                        if identify_existing_revision(&item.path(), None, &spec.kind, &spec.repo)
+                            .ok()
+                            .flatten()
+                            .is_none()
                         {
                             continue;
                         }
@@ -216,6 +246,7 @@ async fn fetch_one(
                         {
                             ready(&app, &j.id).await?;
                             tokio::fs::copy(prev, &part).await?;
+                            tracker.add_reused_bytes(a.size);
                             break;
                         }
                     }
@@ -223,7 +254,7 @@ async fn fetch_one(
             }
             for attempt in 0..6 {
                 ready(&app, &j.id).await?;
-                let result = receive(&c, spec, &a, &key, &part, &app, &j, limit).await;
+                let result = receive(&c, spec, &a, &key, &part, &app, &j, limit, &tracker).await;
                 if let Err(e) = result {
                     let msg = e.to_string();
                     if attempt == 5
@@ -256,8 +287,10 @@ async fn fetch_one(
                     continue;
                 }
                 progress(&app, &j, &a, "checking", a.size, 0, 0);
+                let _proc = tracker.begin_processing();
                 match check(part.clone(), a.clone()).await {
                     Ok(digest) => {
+                        drop(_proc);
                         ready(&app, &j.id).await?;
                         ensure!(!path.try_exists()?, "File appeared during download");
                         fs::hard_link(&part, &path).or_else(|_| {
@@ -270,6 +303,7 @@ async fn fetch_one(
                         return Ok((a.name, digest, true));
                     }
                     Err(e) => {
+                        drop(_proc);
                         fs::remove_file(&part)?;
                         if attempt >= 1 {
                             return Err(e);
@@ -280,7 +314,9 @@ async fn fetch_one(
         }
     }
     progress(&app, &j, &a, "checking", a.size, 0, 0);
+    let _proc = tracker.begin_processing();
     let digest = check(path, a.clone()).await?;
+    drop(_proc);
     progress(&app, &j, &a, "done", a.size, 0, 0);
     Ok((a.name, digest, owned))
 }
@@ -321,6 +357,7 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         old.is_null() || old["legacy"] == true || old["root"] == json!(dir),
         "Destination changed"
     );
+    let tracker = metrics::JobTracker::start(old.get("summary"), spec.import);
     let mut row = json!({"job":j,"root":dir,"folder":dir,"state":"active","time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs(),
         "owned":old.get("owned").cloned().unwrap_or(json!({})),"created":created||old["created"]==true});
     drop(db);
@@ -374,6 +411,7 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
                     dir.clone(),
                     key.clone(),
                     limit,
+                    tracker.clone(),
                 ));
             }
             let Some(done) = active.join_next().await else {
@@ -401,29 +439,35 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
             let _slot = archives::compression_slot(j.eco).await?;
             ready(app, &j.id).await?;
             app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
+            let _proc = tracker.begin_processing();
             let (root, job, input) = (dir.clone(), j.clone(), hashes.clone());
             let (name, digest) =
                 tokio::task::spawn_blocking(move || storage::zip(&root, &job, &input)).await??;
+            drop(_proc);
             row["owned"][&name] = json!(digest);
             hashes.insert(name, digest);
         }
         Ok(json!({"path":dir,"hashes":hashes,"bytes":bytes,"count":count,"kind":spec.kind}))
     }
     .await;
-    match &result {
+    let outcome = match &result {
         Ok(v) => {
             row["state"] = json!("done");
             row["result"] = v.clone();
+            "done"
         }
         Err(e) => {
-            row["state"] = json!(if status(app, &j.id) == "cancel" {
+            let st = if status(app, &j.id) == "cancel" {
                 "cancelled"
             } else {
                 "failed"
-            });
+            };
+            row["state"] = json!(st);
             row["error"] = json!(e.to_string());
+            st
         }
-    }
+    };
+    row["summary"] = json!(tracker.finalize(outcome));
     save(app, &j.id, &row)?;
     result
 }

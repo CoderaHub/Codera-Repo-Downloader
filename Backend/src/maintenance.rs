@@ -54,13 +54,36 @@ fn page(rows: &[Value]) -> String {
     for row in rows {
         let job = &row["job"];
         let res = &row["result"];
+        let repo_raw = s(job, "repo");
+        let tag_raw = s(&job["r"], "tag");
+        let (platform, clean_repo) = format::display_repo(&repo_raw);
+        let tag = format::display_tag(&tag_raw);
+        let size_text = format::bytes(res["bytes"].as_u64().unwrap_or(0));
         html += &format!(
-            "<details><summary>{} · {} · {} bytes</summary><p>{}</p>",
-            escape(&s(job, "repo")),
-            escape(&s(&job["r"], "tag")),
-            res["bytes"].as_u64().unwrap_or(0),
+            "<details><summary>[{}] {} · {} · {}</summary><p>{}</p>",
+            escape(platform),
+            escape(clean_repo),
+            escape(tag),
+            escape(&size_text),
             escape(&s(res, "path"))
         );
+        if let Some(summary) = row.get("summary") {
+            let total = summary["totalMs"].as_u64().map(format::duration_ms).unwrap_or_else(|| "—".into());
+            let active = summary["transferMs"].as_u64().map(format::duration_ms).unwrap_or_else(|| "—".into());
+            let avg = if summary["importedOnly"] == true {
+                "Local import / reused".into()
+            } else {
+                summary["avgSpeedBps"].as_u64().map(format::rate).unwrap_or_else(|| "—".into())
+            };
+            html += &format!(
+                "<p><small>Started (Unix): {} · Finished (Unix): {} · Total: {} · Active transfer: {} · Average speed: {}</small></p>",
+                summary["startedAt"].as_u64().unwrap_or(0),
+                summary["finishedAt"].as_u64().unwrap_or(0),
+                escape(&total),
+                escape(&active),
+                escape(&avg),
+            );
+        }
         if let Some(map) = res["hashes"].as_object() {
             for (k, v) in map {
                 html += &format!(

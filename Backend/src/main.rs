@@ -310,6 +310,8 @@ async fn ready(app: &tauri::AppHandle, id: &str) -> Result<()> {
     }
 }
 mod flat;
+mod format;
+mod metrics;
 mod removal;
 mod estimate;
 mod transfer;
@@ -595,10 +597,12 @@ async fn download_release(
     root: &Path,
     folder: &Path,
     row: &mut Value,
+    tracker: &std::sync::Arc<metrics::JobTracker>,
 ) -> Result<Value> {
     if let Some(saved) = row.get("packing") {
         let checkpoint: packing::Checkpoint = serde_json::from_value(saved.clone())?;
         app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
+        let _proc = tracker.begin_processing();
         return checkpoint.run(app, j, folder, true).await;
     }
     let r = &j.r;
@@ -658,7 +662,7 @@ async fn download_release(
         for doc in [
             "manifest.json".to_owned(),
             "checksums.sha256".into(),
-            format!("release-{}.md", safe(&r.tag).to_lowercase()),
+            format!("release-{}.md", safe(format::display_tag(&r.tag)).to_lowercase()),
         ] {
             ensure!(!names.contains(&doc), "Document name conflict: {doc}")
         }
@@ -707,7 +711,7 @@ async fn download_release(
     };
     let mut report = format!(
         "# {repo} · {}\n\n[{kind}]({page}) · {} · {sha}\n\n",
-        r.tag, r.date
+        format::display_tag(&r.tag), r.date
     );
     if !root.join("Official-Website.url").exists() && j.links {
         report.push_str(if j.ar {
@@ -743,14 +747,15 @@ async fn download_release(
                 break;
             }
             let Some(a) = pending.next() else { break };
-            let (app, c, j, a, path) = (
+            let (app, c, j, a, path, tr) = (
                 app.clone(),
                 c.clone(),
                 j.clone(),
                 (*a).clone(),
                 folder.join(&a.name),
+                tracker.clone(),
             );
-            tasks.spawn(accounts::SESSION.scope(accounts::identity()?, async move{let d=fetch(&app,&c,&j,&a,&path,lanes,limit).await.map_err(|e|{
+            tasks.spawn(accounts::SESSION.scope(accounts::identity()?, async move{let d=fetch(&app,&c,&j,&a,&path,lanes,limit,Some(tr)).await.map_err(|e|{
  let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":"failed","rate":0,"wait":0,"size":a.size,"done":0}));e})?;Ok::<_,anyhow::Error>((a,d,path.metadata()?.len()))}));
         }
         let Some(x) = tasks.join_next().await else {
@@ -848,7 +853,7 @@ async fn download_release(
         }
         generated(
             &folder,
-            &format!("RELEASE-{}.md", safe(&r.tag)),
+            &format!("RELEASE-{}.md", safe(format::display_tag(&r.tag))),
             &report,
             &mut map,
         )?;
@@ -872,6 +877,7 @@ async fn download_release(
     row["written"] = json!(map);
     ready(app, &j.id).await?;
     app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
+    let _proc = tracker.begin_processing();
     let flat = j.flat;
     if flat || j.engine != "none" {
         // Source snapshots can have no declared size until the download completes.
@@ -891,6 +897,7 @@ async fn download_release(
     let checkpoint = packing::Checkpoint::new(map, bytes, selected.len(), kind);
     checkpoint.check_new(folder, &j.engine)?;
     row["packing"] = serde_json::to_value(&checkpoint)?;
+    row["summary"] = json!(tracker.finalize("active"));
     save(app, &j.id, row)?;
     checkpoint.run(app, j, folder, false).await
 }
@@ -973,29 +980,35 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     if let Some(saved) = checkpoint {
         row["packing"] = saved["packing"].clone();
     }
+    let tracker = metrics::JobTracker::start(previous.and_then(|v| v.get("summary")), false);
     save(app, &j.id, &row)?;
     let result = match accounts::identity() {
-        Ok(login) => accounts::SESSION.scope(login, download_release(app, j, &root, &folder, &mut row)).await,
+        Ok(login) => accounts::SESSION.scope(login, download_release(app, j, &root, &folder, &mut row, &tracker)).await,
         Err(e) => Err(e),
     };
-    match &result {
+    let outcome = match &result {
         Ok(data) => {
             if let Some(fields) = row.as_object_mut() {
                 fields.remove("packing");
                 fields.remove("written");
             }
             row["state"] = json!("done");
-            row["result"] = data.clone()
+            row["result"] = data.clone();
+            "done"
         }
         Err(e) => {
-            row["state"] = json!(if status(app, &j.id) == "cancel" {
+            let st = if status(app, &j.id) == "cancel" {
                 "cancelled"
             } else {
                 "failed"
-            });
-            row["error"] = json!(e.to_string())
+            };
+            row["state"] = json!(st);
+            row["error"] = json!(e.to_string());
+            st
         }
-    }
+    };
+    let summary = tracker.finalize(outcome);
+    row["summary"] = json!(summary);
     save(app, &j.id, &row)?;
     if j.docs && row["smart"] != true {
         let message = if result.is_ok() {
@@ -1012,11 +1025,23 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
                 .unwrap_or_default()
                 .to_string_lossy()
         };
+        let dtag = format::display_tag(&r.tag);
+        let size_label = data["bytes"].as_u64().map(format::bytes).unwrap_or_else(|| "—".into());
+        let avg_label = summary.avg_speed_bps.map(format::rate).unwrap_or_else(|| "—".into());
         let readme = format!(
             "| [{}](<{}>) | {} | {} | {} | {} | {} |",
-            r.tag, link, r.date, s(data, "kind"), data["count"], data["bytes"], message
+            dtag, link, r.date, s(data, "kind"), data["count"], size_label, message
         );
-        let report = format!("\n- {} · {} · {} · {}", r.tag, message, data["bytes"], data["path"]);
+        let report = format!(
+            "\n- {} · {} · {} · {} · {} / {} · {}",
+            dtag,
+            message,
+            size_label,
+            format::duration_ms(summary.total_ms),
+            format::duration_ms(summary.transfer_ms),
+            avg_label,
+            data["path"]
+        );
         removal::append_report(&root, &mut row, "README.md", &readme)?;
         removal::append_report(&root, &mut row, "Download-Report.md", &report)?;
         save(app, &j.id, &row)?;

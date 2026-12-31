@@ -167,11 +167,16 @@ fn page(title: &str, source: &str, contents: &str) -> String {
 }
 
 pub(crate) fn release_html(repo: &str, r: &Release) -> String {
-    let url = format!("https://github.com/{repo}/releases/tag/{}", segment(&r.tag));
+    let url = if r.tag == format::SNAPSHOT_TAG {
+        format!("https://github.com/{repo}")
+    } else {
+        format!("https://github.com/{repo}/releases/tag/{}", segment(&r.tag))
+    };
+    let dtag = format::display_tag(&r.tag);
     let mut body = format!(
         "<p>{} · {}</p><pre>{}</pre><h2>Files</h2><ul>",
         escape(&r.date),
-        if r.direct { "Direct asset" } else if r.pre { "Pre-release" } else { "Release" },
+        if r.direct { "Direct asset" } else if r.tag == format::SNAPSHOT_TAG { "Snapshot" } else if r.pre { "Pre-release" } else { "Release" },
         escape(&r.body)
     );
     for file in &r.files {
@@ -182,14 +187,14 @@ pub(crate) fn release_html(repo: &str, r: &Release) -> String {
             link = format!(r#"<a href="{}">{link}</a>"#, escape(&file.url));
         }
         let size = if file.size > 0 {
-            format!(" · {} bytes", file.size)
+            format!(" · {}", format::bytes(file.size))
         } else {
             String::new()
         };
         body.push_str(&format!("<li>{link}{size} {}</li>", escape(&file.digest)));
     }
     page(
-        &format!("{repo} · {}", r.tag),
+        &format!("{repo} · {dtag}"),
         &url,
         &format!("{body}</ul>"),
     )

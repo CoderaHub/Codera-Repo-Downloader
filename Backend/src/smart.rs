@@ -472,15 +472,16 @@ async fn update(
                 }
             }
         }
-        let base = safe(&format!(
-            "{} {}",
-            if label.trim().is_empty() {
-                p.repo.split('/').next_back().unwrap()
-            } else {
-                label.trim()
-            },
-            r.tag
-        ));
+        let proj_label = if label.trim().is_empty() {
+            p.repo.split('/').next_back().unwrap()
+        } else {
+            label.trim()
+        };
+        let base = safe(&if r.tag == format::SNAPSHOT_TAG {
+            format!("{proj_label} - Source")
+        } else {
+            format!("{proj_label} {}", r.tag)
+        });
         let mut folder = None;
         for i in 0..1000 {
             let name = if i == 0 && lines[start].new {
@@ -536,23 +537,26 @@ async fn update(
             Ok(())
         })
         .await??;
+        let tracker = metrics::JobTracker::start(None, false);
         save(app, &job.id, &row)?;
         let result = accounts::SESSION
             .scope(
                 owner.clone(),
-                download_release(app, &job, &root, &folder, &mut row),
+                download_release(app, &job, &root, &folder, &mut row, &tracker),
             )
             .await;
         match result {
             Ok(data) => {
                 row.as_object_mut().unwrap().remove("packing");
                 row["state"] = json!("done");
+                row["summary"] = json!(tracker.finalize("done"));
                 outputs.push(data["path"].clone());
                 row["result"] = data;
             }
             Err(e) => {
                 row["state"] = json!("failed");
                 row["error"] = json!(e.to_string());
+                row["summary"] = json!(tracker.finalize("failed"));
                 save(app, &job.id, &row)?;
                 return Err(e);
             }

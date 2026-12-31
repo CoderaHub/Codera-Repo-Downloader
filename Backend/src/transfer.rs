@@ -59,6 +59,7 @@ async fn segmented(
     mut pos: u64,
     lanes: usize,
     tick: &mut impl FnMut(u64),
+    tracker: Option<&std::sync::Arc<metrics::JobTracker>>,
 ) -> Result<()> {
     let mut tasks = tokio::task::JoinSet::new();
     let mut pending = std::collections::BTreeMap::new();
@@ -76,6 +77,9 @@ async fn segmented(
         window = (window + 1).min(lanes);
         while let Some(data) = pending.remove(&pos) {
             out.write_all(&data)?;
+            if let Some(tr) = tracker {
+                tr.add_transferred_bytes(data.len() as u64);
+            }
             pos += data.len() as u64;
             tick(pos)
         }
@@ -97,12 +101,18 @@ async fn transfer(
     lanes: usize,
     limit: u64,
     mut emit: impl FnMut(&str, u64, u64, u64, u64),
+    tracker: Option<&std::sync::Arc<metrics::JobTracker>>,
 ) -> Result<String> {
     ensure!(!path.is_symlink(), "Unsafe target");
     if path.exists() {
         let n = path.metadata()?.len();
+        if let Some(tr) = tracker {
+            tr.add_reused_bytes(n);
+        }
         emit("checking", n, n, 0, 0);
+        let _proc = tracker.map(|tr| tr.begin_processing());
         let d = verify_file(path, a).await?;
+        drop(_proc);
         emit("done", n, n, 0, 0);
         return Ok(d);
     }
@@ -211,11 +221,15 @@ async fn transfer(
                         sampled = n;
                     }
                 };
+                let _tx = tracker.map(|tr| tr.begin_transfer());
                 if let Some(mut r) = stream {
                     while let Some(chunk) = r.chunk().await? {
                         pos += chunk.len() as u64;
                         ensure!(total == 0 || pos <= total, "Excess data");
                         out.write_all(&chunk)?;
+                        if let Some(tr) = tracker {
+                            tr.add_transferred_bytes(chunk.len() as u64);
+                        }
                         if limit > 0 {
                             sleep(
                                 Duration::from_secs_f64((pos - initial) as f64 / limit as f64)
@@ -227,12 +241,14 @@ async fn transfer(
                     }
                     ensure!(total == 0 || pos == total, "retry incomplete");
                 } else {
-                    segmented(c, a, &mut out, pos, concurrency, &mut tick).await?
+                    segmented(c, a, &mut out, pos, concurrency, &mut tick, tracker).await?
                 }
+                drop(_tx);
                 out.sync_all()?;
             }
             let n = part.metadata()?.len();
             emit("checking", n, n, 0, 0);
+            let _proc = tracker.map(|tr| tr.begin_processing());
             let d = match verify_file(&part, a).await {
                 Ok(d) => d,
                 Err(e) => {
@@ -297,6 +313,7 @@ pub(super) async fn fetch(
     path: &Path,
     lanes: usize,
     limit: u64,
+    tracker: Option<std::sync::Arc<metrics::JobTracker>>,
 ) -> Result<String> {
     ensure!(official(&Url::parse(&a.url)?), "Untrusted host");
     let source = a.source && a.size == 0;
@@ -311,7 +328,7 @@ pub(super) async fn fetch(
         if source && state == "done" { estimate::remember(&j.batch,done); }
         let _ = app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,
             "size":known,"estimate":estimate.load(std::sync::atomic::Ordering::Relaxed),"rate":rate,"wait":wait}));
-    });
+    }, tracker.as_ref());
     let probe = async {
         unknown.notified().await;
         if estimate::hint(&j.batch).is_some() || accounts::skip_optional_request() { return; }
@@ -336,10 +353,12 @@ async fn controlled(
     limit: u64,
     control: impl Fn() -> String,
     mut emit: impl FnMut(&str, u64, u64, u64, u64),
+    tracker: Option<&std::sync::Arc<metrics::JobTracker>>,
 ) -> Result<String> {
     loop {
         match control().as_str() {
             "pause" => {
+                let _pause = tracker.map(|tr| tr.begin_pause());
                 // The writer is closed here. Capture the committed prefix, not the
                 // previous throttled progress event, before waiting for resume.
                 let part = path.with_file_name(format!(".{}.partial", a.name));
@@ -360,7 +379,7 @@ async fn controlled(
         let task = transfer(c, a, path, lanes, limit, |state, n, total, rate, wait| {
             checking.store(state == "checking", Ordering::Relaxed);
             emit(state, n, total, rate, wait);
-        });
+        }, tracker);
         tokio::pin!(task);
         loop {
             tokio::select! {

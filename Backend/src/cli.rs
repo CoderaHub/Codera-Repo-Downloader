@@ -123,7 +123,11 @@ pub async fn run(app: tauri::AppHandle, args: Vec<String>) -> Result<()> {
             repo: project.repo.clone(),
             home: project.home.clone(),
             branch: project.branch.clone(),
-            name: format!("{}-{}", project.repo.rsplit('/').next().unwrap(), r.tag),
+            name: if r.tag == format::SNAPSHOT_TAG {
+                format!("{} - Source", project.repo.rsplit('/').next().unwrap())
+            } else {
+                format!("{}-{}", project.repo.rsplit('/').next().unwrap(), r.tag)
+            },
             r,
             engine: format.into(),
             speed: 0,
