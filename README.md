@@ -1,6 +1,6 @@
 # Codera Repo Downloader
 
-**Windows desktop application** · v0.0.4 · Build 26123101 · English, Arabic and Russian
+**Windows desktop application** · v0.0.4 · Build 26123102 · English, Arabic and Russian
 
 [Get started](#get-started) · [Build from source](#build-from-source) · [Documentation](Docs/README.md) · [User Guide (AR/EN/RU)](Docs/User-Guide/README.md) · [Account setup](Docs/OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](Docs/README.ar.md)
 

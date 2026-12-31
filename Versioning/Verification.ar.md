@@ -1,5 +1,20 @@
 # دليل التحقق من وظائف الأرشفة
 
+## تحقق v0.0.4 — البناء 26123102 (النسخة المحمولة وفصل Watchlist ومحاذاة الدليل)
+
+- شُغّل `Run-Dev.cmd test-local` مع `DEV_CACHE`: نجح `tsc --noEmit && vite build` خلال `1.94s` بصفر تحذيرات Vite، واجتاز **90 اختبارًا محليًا** في Rust من أصل 95 بصفر تحذيرات Rust.
+- فُحصت التعديلات حيًا عبر CDP (`%TEMP%\codera-b02-iso`) ولقطات الشاشة (`EN` و`AR RTL`):
+  - **GitHub:** اختفت التبويبات المكررة تمامًا من `Repositories` (`GH_REPO_SUBTABS: []`) و`GitHub Watchlist` (`subtabs: []`).
+  - **Hugging Face:** يعرض `Hub Explorer` الآن `3` تبويبات فقط (`Models` / `Datasets` / `Spaces`)، وانتقلت `Watchlist` إلى عنصر مستقل تحت قسم `Hugging Face` في البار الأيسر (`ASIDE_ITEMS` يضم `NAV:12` و`NAV:16`).
+  - **ترحيل تخطيط المستخدم (`NAV_LAYOUT_VERSION = 4`):** ترقّى `{version:3, order:[...,[12],...], hidden:[4], closed:[0,3]}` إلى `{version:4, order:[...,[12,16],...], hidden:[4], closed:[0,3]}` مع الحفاظ الكامل على تفضيلات المستخدم.
+  - **دليل الاستخدام المدمج (`Mind Map`):** `Topics · 16 / 16` موزعة على الأقسام الأربعة الفعلية (`Workspace` / `GitHub` / `Hugging Face` / `Preferences`) مع فصل `GitHub Watchlist` عن `Hugging Face Watchlist`، وإصلاح التفاف الكلمات القصيرة في `Guide.css` (`white-space: nowrap; flex: 1 1 auto;`).
+  - **ملفات `Docs/User-Guide/`:** أُعيد بناؤها لتطابق الأقسام الأربعة و`16` موضوعًا باللغات الثلاث (`64` ملفًا داخل `Docs/User-Guide/`، وإجمالي `77` ملف Markdown في المستودع) مع **`0` روابط مكسورة** و**`0` تسريبات خصوصية**.
+- شُغّل `Versioning\Build.ps1 -Mode Portable` لإنتاج `Codera Repo Downloader v0.0.4 Build 26123102.exe`:
+  - بناء الواجهة بصفر تحذيرات (`1.58s`)، دمج **WebView2 `159.0.4402.78`** الكامل (`258` ملفًا)، حجم الملف `461,588,521` بايت (`440.21 MiB`).
+  - اكتمال بناء `release` خلال `4m 42s` (مع تحذيرات `dead_code` الأربعة المعتادة في `src\webview.rs` في وضع `portable`).
+  - اجتياز جميع اختبارات `Test-Portable.ps1` الثلاثة (`First launch`، `Reuse and interrupted extraction`، `Offline payload repair`).
+  - بصمة SHA-256: `792ae3174bc858132fa473d53a635ffcf1998df88b9201eaf2036b88b98658f2`.
+
 ## تحقق v0.0.4 — البناء 26123101 (النسخة المحمولة)
 
 - جرى تحديث `Versioning/Version.json` إلى `0.0.4` مع الإبقاء على رقم البناء `26123101` ومزامنة ملفات `Versioning/Manifests/*` الخمسة عبر `Versioning\Version.ps1 -Sync`.

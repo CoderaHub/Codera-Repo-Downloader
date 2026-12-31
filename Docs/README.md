@@ -1,6 +1,6 @@
 # Codera Repo Downloader — Documentation Hub
 
-**Version:** `v0.0.4` · **Build:** `26123101` · **Platform:** Windows Desktop (Tauri v2 · Rust · React · TypeScript)
+**Version:** `v0.0.4` · **Build:** `26123102` · **Platform:** Windows Desktop (Tauri v2 · Rust · React · TypeScript)
 
 Central documentation portal for **Codera Repo Downloader**. Designed for effortless reading by both human users and AI coding agents.
 
