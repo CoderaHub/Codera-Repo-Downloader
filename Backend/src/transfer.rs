@@ -185,6 +185,7 @@ async fn transfer(
                             total = len
                         }
                     }
+                    emit("downloading", pos, total, 0, 0);
                     stream = Some(r)
                 }
                 let mut out = fs::OpenOptions::new()
@@ -297,9 +298,33 @@ pub(super) async fn fetch(
     lanes: usize,
     limit: u64,
 ) -> Result<String> {
-    controlled(c,a,path,lanes,limit,||status(app,&j.id),|state,done,size,rate,wait|{
-        let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,"size":size,"rate":rate,"wait":wait}));
-    }).await
+    let source = a.source && a.size == 0;
+    let estimate = std::sync::atomic::AtomicU64::new(if source {
+        estimate::hint(&j.batch).unwrap_or(0)
+    } else { 0 });
+    let unknown = tokio::sync::Notify::new();
+    let mut known = a.size;
+    let task = controlled(c, a, path, lanes, limit, || status(app, &j.id), |state,done,size,rate,wait| {
+        if size > 0 || state == "downloading" { known = size; }
+        if source && size == 0 && state == "downloading" { unknown.notify_one(); }
+        if source && state == "done" { estimate::remember(&j.batch,done); }
+        let _ = app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,
+            "size":known,"estimate":estimate.load(std::sync::atomic::Ordering::Relaxed),"rate":rate,"wait":wait}));
+    });
+    let probe = async {
+        unknown.notified().await;
+        if estimate::hint(&j.batch).is_some() || accounts::skip_optional_request() { return; }
+        estimate::remember(&j.batch, 0);
+        if let Ok(Some(n)) = tokio::time::timeout(Duration::from_secs(6),estimate::lookup(c,&a.url)).await {
+            estimate.store(n,std::sync::atomic::Ordering::Relaxed);
+            estimate::remember(&j.batch,n);
+        }
+    };
+    tokio::pin!(task);
+    tokio::select! {
+        result = &mut task => result,
+        _ = probe => task.await,
+    }
 }
 async fn controlled(
     c: &Client,

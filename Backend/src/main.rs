@@ -278,6 +278,7 @@ async fn ready(app: &tauri::AppHandle, id: &str) -> Result<()> {
 }
 mod flat;
 mod removal;
+mod estimate;
 mod transfer;
 use removal::remove_record;
 use transfer::fetch;
