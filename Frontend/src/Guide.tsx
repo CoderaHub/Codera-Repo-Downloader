@@ -6,12 +6,20 @@ import {
 } from "lucide-react";
 import "./Guide.css";
 
-const icons = [FolderDown, Layers, Library, History, Archive, Settings, Database, Bell, UserRound, Terminal, ChartColumn];
+const icons = [FolderDown, Layers, Library, History, Archive, Settings, Database, Bell, UserRound, Terminal, ChartColumn, BookOpen, Database, History, ChartColumn, Settings];
 type Translate = (en: string, ar: string, ru: string) => string;
 
 function instructions(t: Translate): Record<number, string[]> {
   return {
+    12: [
+      t("Search Models, Datasets or Spaces. Analyze a branch or tag to pin its commit. The card opens as plain text.","ابحث في النماذج والبيانات والمساحات. حلّل الفرع أو الوسم لتثبيت المراجعة. تُعرض البطاقة كنص.","Найдите модель, данные или Space. Анализ закрепляет коммит. Карточка открывается как текст."),
+      t("Filters change visibility. Choose Only matching before downloading. Verify and import checks the selected files without changing them.","التصفية تغيّر العرض. اختر «المطابق فقط» قبل التنزيل. فحص المجلد واستيراده يتحقق من الملفات المحددة دون تعديلها.","Фильтры меняют видимость. Нажмите «Только совпадения». Импорт проверяет файлы без изменений."),
+      t("Connect a read token in Accounts. Watch checks branches while open. Native transfers support limits and resume. The optional hf CLI requires a standard folder and unlimited speed.","أضف رمز قراءة من الحسابات. المتابعة تفحص الفروع أثناء التشغيل. يدعم التنزيل الداخلي الاستئناف وتحديد السرعة. يتطلب hf CLI المجلد الافتراضي وسرعة مفتوحة.","Укажите токен чтения в аккаунтах. Наблюдение работает при открытом приложении. Для hf CLI нужна стандартная папка без ограничения скорости.")],
+    13: [t("Review download states and errors by provider.","راجع حالات التنزيل والأخطاء حسب المنصة.","Проверяйте ошибки загрузок по платформам.")],
+    14: [t("Compare completed transfers and open history to export.","قارن التنزيلات المكتملة وافتح السجل للتصدير.","Сравните загрузки и откройте историю для экспорта.")],
+    15: [t("Hide or reorder shortcuts inside each section. Restore defaults from the sidebar menu.","أخفِ الاختصارات أو رتّبها داخل كل قسم واستعد الوضع الافتراضي من القائمة الجانبية.","Скройте или переместите пункты внутри разделов. Сброс доступен из бокового меню.")],
     0: [
+      t("Automatic detects the platform from the URL. Use queue order, priority or local scheduling while the app is open.","يحدد الوضع التلقائي المنصة من الرابط. اختر ترتيب الطابور أو الأولوية أو الجدولة أثناء تشغيل البرنامج.","Платформа определяется по ссылке. Выберите очередь, приоритет или время при открытом приложении."),
       t("Paste owner/repo, a GitHub releases URL or a public release asset link, then choose Analyze. Use Import for a saved list of links.",
         "الصق اسم المستودع بصيغة owner/repo أو رابط الإصدارات أو رابط ملف إصدار عام ثم اختر «تحليل». استخدم «استيراد» لإضافة قائمة روابط محفوظة.",
         "Вставьте owner/repo, ссылку на релизы GitHub или публичный файл релиза и запустите анализ. Для списка ссылок выберите импорт."),
@@ -152,9 +160,9 @@ export default function Guide({ navigate, labels }: { navigate: (k: number) => v
   const steps = instructions(t);
   const terms = normalize(search.trim()).split(/\s+/);
   const groups = [
-    { title: t("Download", "التنزيل", "Загрузка"), ids: [0, 4, 1] },
-    { title: t("Manage", "الإدارة", "Управление"), ids: [2, 3, 7, 10] },
-    { title: t("Configure", "أدوات وخيارات", "Инструменты"), ids: [6, 8, 9, 5] },
+    { title: t("Download", "التنزيل", "Загрузка"), ids: [0,12,4,1] },
+    { title: t("Manage", "الإدارة", "Управление"), ids: [2,3,7,10,13,14] },
+    { title: t("Configure", "أدوات وخيارات", "Инструменты"), ids: [6,8,9,5,15] },
   ].map(group => ({
     ...group,
     ids: group.ids.filter(id => {
@@ -177,7 +185,7 @@ export default function Guide({ navigate, labels }: { navigate: (k: number) => v
             onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === "Escape") setSearch(""); }} />
           {search && <button aria-label={reset} title={reset} onClick={() => setSearch("")}><X size={16} /></button>}
         </div>
-        <small role="status">{t("Topics", "الموضوعات", "Темы")} · {matches.length} / {icons.length}</small>
+        <small role="status">{t("Topics", "الموضوعات", "Темы")} · {matches.length} / {Object.keys(steps).length}</small>
       </div>
       {topic === undefined ? (
         <div className="guide-empty">
