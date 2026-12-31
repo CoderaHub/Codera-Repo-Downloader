@@ -64,8 +64,9 @@
     var(--bg);
   display: grid;
   height: 100vh;
+  --rail: 216px;
   grid-template-rows: 46px 1fr;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: var(--rail) minmax(0, 1fr);
   overflow: hidden;
   line-height: 1.45;
   font-family: "Segoe UI Variable Text", "Segoe UI", Tahoma, sans-serif;
@@ -578,7 +579,14 @@ button:disabled {
 }
 @media (max-width: 1040px) {
   .app {
-    grid-template-columns: 184px minmax(0, 1fr);
+    --rail: 184px;
+  }
+  .tools {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .tools button {
+    padding-inline: 8px;
   }
   .source button,
   .source .button {
@@ -895,12 +903,14 @@ aside{grid-row:3;grid-column:1;min-width:0;transition:opacity .2s}
 .folded aside{padding-inline:7px;overflow-x:hidden}
 .toolbar{grid-row:2;grid-column:1/-1;display:flex;align-items:stretch;min-width:0;background:var(--bar);border-bottom:1px solid var(--line);z-index:12}
 .tools,.tabs{display:flex;gap:6px;align-items:center;padding:5px 10px}
-.tools{flex:none;position:relative;z-index:13;border-inline-end:1px solid var(--line);background:var(--bar)}
-.tabs{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;white-space:nowrap}
+.tools{flex:none;width:var(--rail);box-sizing:border-box;position:relative;z-index:13;border-inline-end:1px solid var(--line);background:var(--bar)}
+.app.folded .tools{width:auto}
+.tabs{flex:1 1 auto;min-width:0;padding-block:5px;padding-inline:10px 0;overflow-x:auto;overflow-y:hidden;white-space:nowrap}
 .tools button,.tabs button{height:32px;font-size:13px;background:transparent;border-color:transparent}
 .tools button:hover,.tabs button:hover,.tabs button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
-.tools .fold{padding:4px 6px;min-height:32px;width:36px;color:var(--accent);justify-content:center;flex:none}
-.tabs button{flex:none}.tabs .add-project{position:sticky;inset-inline-end:0;background:var(--surface);color:var(--accent);border-color:var(--line);z-index:2;box-shadow:0 0 0 6px var(--bar)}
+.tools .fold{margin-inline-start:auto;padding:4px 6px;min-height:32px;width:36px;color:var(--accent);justify-content:center;flex:none}
+.app.folded .tools .fold{margin-inline-start:0}
+.tabs button{flex:none}.tabs .add-project{position:sticky;inset-inline-end:0;margin-inline-end:10px;background:var(--surface);color:var(--accent);border-color:var(--line);z-index:2;box-shadow:0 0 0 10px var(--bar)}
 
 .popup{position:absolute;top:42px;inset-inline-start:12px;background:var(--surface);padding:8px;border-radius:12px;border:1px solid var(--line);box-shadow:0 12px 32px #0003;width:200px}
 .popup button{width:100%;justify-content:flex-start}
