@@ -3,6 +3,7 @@ import { useContextMenu, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Catalog } from "./Catalog";
 import { Accounts } from "./Accounts";
+import { Hub } from "./Hub";
 import Repository from "./Repository";
 import { Watchlist } from "./Watchlist";
 import { Developer } from "./Developer";
@@ -997,6 +998,7 @@ function App() {
     l("GitHub tools", "أدوات GitHub", "Инструменты GitHub"),
     l("Statistics", "الإحصائيات", "Статистика"),
     l("User guide", "دليل الاستخدام", "Руководство"),
+    "Hugging Face",
   ];
   const icons = [
     FolderDown,
@@ -1011,6 +1013,7 @@ function App() {
     Terminal,
     ChartNoAxesCombined,
     BookOpen,
+    Database,
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
@@ -1018,7 +1021,7 @@ function App() {
   const sidebar = (keys: number[]) => alphabetic
     ? keys.sort((a, b) => nav[a].localeCompare(nav[b], i.language))
     : keys;
-  const workspaceKeys = sidebar([0, 1, 2, 3, 10, 6, 7, 9, 8]);
+  const workspaceKeys = sidebar([0, 1, 2, 3, 10, 6, 12, 7, 9, 8]);
   const sidebarKeys = [...workspaceKeys, ...sidebar([4, 5])];
   const visibleTabs = [...new Set([...batches, ...(focus ? [focus] : [])])]
     .filter(id => !hiddenTabs.includes(id) || id === focus);
@@ -2629,6 +2632,7 @@ function App() {
         <div hidden={tab !== 6}>
           <Repository dir={c.dir} />
         </div>
+        <div hidden={tab !== 12}><Hub dir={c.dir} l={l} /></div>
         <Watchlist
           visible={tab === 7}
           language={i.language}
