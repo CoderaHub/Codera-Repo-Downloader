@@ -32,10 +32,7 @@ pub async fn hub_transfer(
     static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let download = request["download"] == true;
     let _guard = if download {
-        Some(
-            BUSY.try_lock()
-                .map_err(|_| "Transfer already running".to_owned())?,
-        )
+        Some(BUSY.lock().await)
     } else {
         None
     };
@@ -56,6 +53,8 @@ pub async fn hub_transfer(
             "-Command",
             include_str!("hub.ps1"),
         ])
+        .env_remove("HF_TOKEN")
+        .env("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
         .env("ARCHIVIST_HUB", request.to_string())
         .creation_flags(0x08000000)
         .stdin(Stdio::null())

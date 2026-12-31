@@ -37,6 +37,7 @@ try {
     if ($q.token) {
         if ($q.token -cnotmatch '^hf_[A-Za-z0-9]+$') { throw 'Invalid access token format' }
         $env:HF_TOKEN = $q.token
+        Remove-Item Env:HF_HUB_DISABLE_IMPLICIT_TOKEN -ErrorAction SilentlyContinue
     }
     $headers = @{}
     if ($env:HF_TOKEN) {
@@ -60,7 +61,7 @@ try {
     if ($sha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid revision' }
     $files = @($info.siblings | Where-Object {
         $path = $_.rfilename
-        (!$q.include -or $path -clike $q.include) -and (!$q.exclude -or $path -cnotlike $q.exclude)
+        (!$q.file -or $path -ceq $q.file) -and (!$q.include -or $path -clike $q.include) -and (!$q.exclude -or $path -cnotlike $q.exclude)
     })
     if (!$files.Count) { throw 'No matching files' }
     $total = 0L
