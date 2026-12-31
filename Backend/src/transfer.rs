@@ -316,6 +316,7 @@ pub(super) async fn fetch(
         if estimate::hint(&j.batch).is_some() || accounts::skip_optional_request() { return; }
         estimate::remember(&j.batch, 0);
         if let Ok(Some(n)) = tokio::time::timeout(Duration::from_secs(6),estimate::lookup(c,&a.url)).await {
+            let n = n.estimated;
             estimate.store(n,std::sync::atomic::Ordering::Relaxed);
             estimate::remember(&j.batch,n);
         }

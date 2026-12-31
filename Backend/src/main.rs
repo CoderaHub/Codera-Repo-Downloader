@@ -34,6 +34,8 @@ struct Release {
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct Project {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_info: Option<estimate::Summary>,
     repo: String,
     home: String,
     branch: String,
@@ -1048,8 +1050,11 @@ async fn analyze(repo: String, dir: String, latest_only: Option<bool>) -> Result
     }
 }
 #[tauri::command]
-async fn run_job(app: tauri::AppHandle, job: Job) -> Result<Value, String> {
+async fn run_job(app: tauri::AppHandle, job: Job, source_estimate: Option<u64>) -> Result<Value, String> {
     let _guard = removal::Guard::acquire(&app, &job.id).map_err(|e| e.to_string())?;
+    if let Some(n) = source_estimate.filter(|n| *n > 0 && job.r.tag == "no-published-release") {
+        estimate::remember(&job.batch, n);
+    }
     let result = process(&app, &job).await;
     app.state::<Control>().0.lock().unwrap().remove(&job.id);
     result.map_err(|e| format!("{e:#}"))

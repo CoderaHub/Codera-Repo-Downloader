@@ -118,6 +118,7 @@ impl Cache {
                 });
                 if let Some(r) = single {
                     return Some(Project {
+                        source_info: None,
                         repo: p.repo.clone(),
                         home: p.home.clone(),
                         branch: p.branch.clone(),
@@ -188,7 +189,7 @@ pub(super) async fn inspect(input: &str, dir: &str, latest_only: bool) -> Result
         Some(p) => p,
         None => {
             let c = client()?;
-            let p = load(&repo, &scope, |path| {
+            let mut p = load(&repo, &scope, |path| {
                 // Keep a single identity across all pages, even during an account switch.
                 let mut req = c.get(format!("https://api.github.com/repos/{path}"));
                 if let Some(t) = &secret {
@@ -198,6 +199,17 @@ pub(super) async fn inspect(input: &str, dir: &str, latest_only: bool) -> Result
                 async move { accounts::SESSION.scope(identity, accounts::json_page(req, &path)).await }
             })
             .await?;
+            // Only a single pinned snapshot, never one tree request per release.
+            if let [release] = p.releases.as_slice() {
+                if release.tag == "no-published-release" {
+                    if let Some(a) = release.files.iter().find(|a| a.source) {
+                        p.source_info = tokio::time::timeout(
+                            Duration::from_secs(6),
+                            accounts::SESSION.scope(login.clone(), estimate::lookup(&c, &a.url)),
+                        ).await.ok().flatten();
+                    }
+                }
+            }
             CACHE.lock().unwrap().insert(key, scope, &p);
             p
         }
@@ -371,6 +383,7 @@ where
         })
     }
     Ok(Project {
+        source_info: None,
         repo: repo.into(),
         branch,
         home: s(&info, "homepage"),
@@ -497,6 +510,7 @@ mod tests {
         assert!(Arc::ptr_eq(&c.gate(&a), &c.gate(&a)));
         assert!(!Arc::ptr_eq(&c.gate(&a), &c.gate(&b)));
         let project = Project {
+            source_info: None,
             repo: "A/b".into(),
             branch: "main".into(),
             home: String::new(),

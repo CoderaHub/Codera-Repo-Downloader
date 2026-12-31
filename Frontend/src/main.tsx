@@ -109,7 +109,16 @@ type Rel = {
 };
 const Statistics = React.lazy(() => import("./Statistics"));
 const Guide = React.lazy(() => import("./Guide"));
+type SourceInfo = {
+  files: number;
+  bytes: number;
+  estimated: number;
+  largest: string;
+  largest_bytes: number;
+  largest_files: number;
+};
 type Plan = {
+  source_info?: SourceInfo;
   latestOnly?: boolean;
   repo: string;
   home: string;
@@ -158,6 +167,7 @@ const defaults = {
 };
 type Config = typeof defaults;
 type Job = Config & {
+  source_info?: SourceInfo;
   id: string;
   batch: string;
   name: string;
@@ -223,7 +233,7 @@ const bytes = (n: number) => {
     n /= 1024;
     k++;
   }
-  return n.toFixed(k ? 1 : 0) + " " + ["B", "KB", "MB", "GB", "TB"][k];
+  return n.toFixed(k ? 1 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][k];
 };
 const version = (x: string) => x.replace(/^v(?=\d)/i, "");
 function projectName(repo: string, c: Config) {
@@ -388,6 +398,7 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
       batch,
       id: uid(),
       repo: p.repo,
+      source_info: p.source_info,
       home: p.home,
       branch: p.branch,
       r,
@@ -409,7 +420,7 @@ const qc = new QueryClient();
 // Attach to that operation without running a second writer for the same job.
 async function startTransfer(job: Job) {
   try {
-    await invoke("run_job", { job });
+    await invoke("run_job", { job, sourceEstimate: job.source_info?.estimated });
     return;
   } catch (error) {
     if (String(error) !== "Busy") throw error;
@@ -662,7 +673,7 @@ function App() {
       const stale = !p || now - p.at >= 2500;
       const size = p?.size || a.size || (packing ? p?.done : 0) || 0;
       return {
-        name: a.name, size, estimate: a.source ? p?.estimate || hint : 0,
+        name: a.name, size, estimate: a.source ? p?.estimate || j.source_info?.estimated || hint : 0,
         done: packing ? size : p?.done || 0,
         rate: !paused && !packing && !stale && p?.state === "downloading" ? p.rate : 0,
         state: packing ? "done" : p?.state === "downloading" && !paused && stale
@@ -1563,7 +1574,16 @@ function App() {
       plan?.releases.flatMap((r) => r.files.filter((a) => a.selected)) || [],
     [plan],
   );
-  const size = files.reduce((n, a) => n + a.size, 0);
+  const snapshot = plan?.releases.length === 1 && plan.releases[0].tag === "no-published-release";
+  const sourceInfo = snapshot ? plan?.source_info : undefined;
+  function selectionSize(selected: FileRow[]) {
+    const known = selected.reduce((total, a) => total + a.size, 0);
+    if (!selected.some(a => a.source && !a.size)) return bytes(known);
+    if (sourceInfo) return "≈ " + bytes(known + sourceInfo.estimated);
+    return (known ? bytes(known) + " + " : "") + unknownSize;
+  }
+  const size = files.reduce((n, a) => n + (a.size || (a.source ? sourceInfo?.estimated || 0 : 0)), 0);
+  const incompleteSize = !sourceInfo && files.some(a => a.source && !a.size);
   const requiredSpace = size * (c.engine === "none" && !c.flat
     ? 1
     : c.engine === "winrar" ? 3 : 2);
@@ -1631,11 +1651,7 @@ function App() {
     {
       header: t("الحجم", "Size"),
       cell: (x) =>
-        bytes(
-          x.row.original.files
-            .filter((a) => a.selected)
-            .reduce((n, a) => n + a.size, 0),
-        ),
+        selectionSize(x.row.original.files.filter(a => a.selected)),
     },
   ];
   const displayed = React.useMemo(
@@ -2146,14 +2162,29 @@ function App() {
                       ).length
                     }{" "}
                     / {plan.releases.length} {t("إصدار", "releases")} ·{" "}
-                    {files.length} {t("ملف", "files")} · {bytes(size)}
-                    {files.some((a) => a.source)
-                      ? " + " + t("حجم المصدر غير معلوم", "source size unknown")
-                      : ""}{" "}
+                    {files.length} {t("ملف", "files")} · <bdi>{selectionSize(files)}</bdi>{" "}
                     · {t("المساحة التقديرية", "estimated space")}{" "}
-                    {bytes(requiredSpace)}{" "}
+                    <bdi>{incompleteSize ? (requiredSpace ? "≥ " + bytes(requiredSpace) : unknownSize) : bytes(requiredSpace)}</bdi>{" "}
                     · {t("متاح", "free")} {bytes(plan.free)}
                   </p>
+                  {snapshot && (
+                    <section className="source-summary" role="status">
+                      <strong>{l("Full repository snapshot", "لقطة كاملة للمستودع", "Полный снимок репозитория")}</strong>
+                      <span>{l(
+                        "No published releases. Source.zip includes tracked data and models alongside code.",
+                        "لا توجد إصدارات منشورة. يشمل Source.zip ملفات المستودع بما فيها البيانات والنماذج مع الكود.",
+                        "Релизов нет. В Source.zip входят код, данные и модели из репозитория.",
+                      )}</span>
+                      {sourceInfo ? <>
+                        <div>
+                          <span>{l("Tracked files", "ملفات المستودع", "Файлы")} · <bdi>{sourceInfo.files} / {bytes(sourceInfo.bytes)}</bdi></span>
+                          <span>{l("Largest group", "أكبر مجموعة", "Крупнейшая группа")} · <bdi dir="ltr">{sourceInfo.largest === "/" ? "/" : sourceInfo.largest + "/"}</bdi> · <bdi>{sourceInfo.largest_files} / {bytes(sourceInfo.largest_bytes)}</bdi></span>
+                          <strong>{l("Estimated download", "التنزيل المتوقع", "Оценка загрузки")} · <bdi>≈ {bytes(sourceInfo.estimated)}</bdi></strong>
+                        </div>
+                        <small>{estimatedSize}</small>
+                      </> : <small>{l("Size unavailable. The archive may be large.", "تعذّر تحديد الحجم وقد يكون الأرشيف كبيرًا.", "Размер неизвестен. Архив может быть большим.")}</small>}
+                    </section>
+                  )}
                   <details className="tree">
                     <summary>
                       {l(
@@ -2282,7 +2313,7 @@ function App() {
                                           }[classify(a)],
                                           classify(a),
                                         )}{" "}
-                                        · {a.size ? bytes(a.size) : "—"}
+                                        · {selectionSize([a])}
                                       </small>
                                     </label>
                                   ))}

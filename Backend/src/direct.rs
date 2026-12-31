@@ -64,6 +64,7 @@ pub(super) async fn inspect_asset(input: &str, dir: &str) -> Result<Project> {
         .context("GitHub did not provide an asset size")?;
     let (free, existing) = crate::preview_destination(dir)?;
     Ok(Project {
+        source_info: None,
         repo,
         home: String::new(),
         branch: String::new(),

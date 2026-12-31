@@ -599,6 +599,7 @@ mod tests {
             source: false,
         };
         let mut p = Project {
+            source_info: None,
             repo: "a/demo".into(),
             branch: String::new(),
             home: String::new(),

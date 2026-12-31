@@ -36,16 +36,35 @@ struct Node {
     kind: String,
 }
 
-fn projected(tree: Tree) -> Option<u64> {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct Summary {
+    pub estimated: u64,
+    bytes: u64,
+    files: usize,
+    largest: String,
+    largest_bytes: u64,
+    largest_files: usize,
+}
+
+fn projected(tree: Tree) -> Option<Summary> {
     if tree.truncated {
         return None;
     }
     let mut total = 0u64;
+    let mut bytes = 0u64;
+    let mut files = 0;
+    let mut groups = std::collections::BTreeMap::<String, (u64, usize)>::new();
     for node in tree.tree {
         if node.kind != "blob" {
             continue;
         }
         let length = node.size?;
+        bytes = bytes.checked_add(length)?;
+        files += 1;
+        let group = node.path.split_once('/').map_or("/", |(dir, _)| dir);
+        let entry = groups.entry(group.to_owned()).or_default();
+        entry.0 = entry.0.checked_add(length)?;
+        entry.1 += 1;
         let ext = node.path.rsplit('.').next()?.to_ascii_lowercase();
         // ZIP overhead plus a rough compression ratio by content type.
         let percent = match ext.as_str() {
@@ -60,10 +79,12 @@ fn projected(tree: Tree) -> Option<u64> {
             .checked_add(length.checked_mul(percent)? / 100)?
             .checked_add(overhead)?;
     }
-    (total > 0).then_some(total)
+    let (largest, (largest_bytes, largest_files)) =
+        groups.into_iter().max_by_key(|(_, (size, _))| *size)?;
+    Some(Summary { estimated: total, bytes, files, largest, largest_bytes, largest_files })
 }
 
-pub(super) async fn lookup(c: &Client, url: &str) -> Option<u64> {
+pub(super) async fn lookup(c: &Client, url: &str) -> Option<Summary> {
     if accounts::skip_optional_request() {
         return None;
     }
@@ -101,18 +122,32 @@ mod tests {
             {"type":"tree","path":"empty"}
         ]}))
         .unwrap();
-        assert_eq!(
-            projected(serde_json::from_value(json!({"truncated":true,"tree":[]})).unwrap()),
-            None
+        assert!(
+            projected(serde_json::from_value(json!({"truncated":true,"tree":[]})).unwrap()).is_none()
         );
-        assert_eq!(
+        assert!(
             projected(Tree {
                 truncated: false,
                 tree: tree.tree.split_off(2)
-            }),
-            None
+            }).is_none()
         );
-        assert_eq!(projected(tree), Some(1030376));
+        let info = projected(tree).unwrap();
+        assert_eq!((info.estimated, info.files, info.bytes), (1030376, 2, 1100000));
+    }
+
+    #[test]
+    fn distinguishes_models_from_code_and_rejects_incomplete_data() {
+        let tree = |size| serde_json::from_value(json!({"truncated":false,"tree":[
+            {"type":"blob","path":"models/a.gz","size":950},
+            {"type":"blob","path":"models/nested/b.gz","size":size},
+            {"type":"blob","path":"src/main.rs","size":100},
+            {"type":"commit","path":"submodule"}
+        ]})).unwrap();
+        let info = projected(tree(Some(200u64))).unwrap();
+        assert_eq!((info.largest.as_str(), info.largest_bytes, info.largest_files), ("models", 1150, 2));
+        assert_eq!((info.bytes, info.files), (1250, 3));
+        assert!(projected(tree(None)).is_none());
+        assert!(projected(tree(Some(u64::MAX))).is_none());
     }
 
     #[tokio::test]
@@ -120,6 +155,8 @@ mod tests {
     async fn tinytranslate_estimate() {
         let url = "https://api.github.com/repos/dkaraush/tinytranslate/zipball/7a5531ca12c0712394664dd7dc9f94d888c9a6c5";
         let n = lookup(&client().unwrap(), url).await.unwrap();
-        assert!((1_400_000_000..1_550_000_000).contains(&n));
+        assert!((1_400_000_000..1_550_000_000).contains(&n.estimated));
+        assert_eq!((n.bytes, n.files), (1_491_549_015, 283));
+        assert_eq!((n.largest.as_str(), n.largest_bytes, n.largest_files), ("models", 1_487_166_869, 248));
     }
 }
