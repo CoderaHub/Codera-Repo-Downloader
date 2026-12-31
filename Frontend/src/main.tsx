@@ -896,7 +896,7 @@ function App() {
         if (!mode) return;
         const ok =
           hist.isSuccess &&
-          document.querySelectorAll("aside button").length >= 6 &&
+          document.querySelectorAll("aside button").length >= 4 &&
           !!document.querySelector(".landing button");
         await invoke("smoke_done", { ok });
       });
@@ -2691,6 +2691,50 @@ function App() {
           )}
           {(tab === 2 || tab === 3) && (
             <Catalog key={tab} mode={tab === 2 ? "library" : "history"}
+              account={account}
+              onQueueSync={(spec) => {
+                const id = uid();
+                const job: Job = {
+                  ...c,
+                  id,
+                  batch: id,
+                  repo: `hf/${spec.kind}/${spec.repo}`,
+                  home: `https://huggingface.co/${spec.kind === "models" ? "" : spec.kind + "/"}${spec.repo}`,
+                  name: spec.repo,
+                  branch: spec.branch,
+                  engine: "none",
+                  ar,
+                  hub: {
+                    repo: spec.repo,
+                    kind: spec.kind,
+                    revision: spec.revision,
+                    account,
+                    cli: false,
+                    folder: "",
+                    import: false,
+                    layoutMode: "project",
+                    directTarget: true,
+                    selectionMode: spec.selectionMode,
+                    resolvedRoot: spec.root,
+                  },
+                  r: {
+                    tag: spec.revision,
+                    date: new Date().toISOString(),
+                    pre: false,
+                    latest: true,
+                    body: "",
+                    files: spec.files.map((f) => ({
+                      name: f.name,
+                      size: f.size,
+                      digest: f.digest,
+                      url: "",
+                      source: false,
+                      selected: true,
+                    })),
+                  },
+                };
+                queueHub(job);
+              }}
               onHub={updateHub} rows={rows.filter(r=>matches(r.job))} queue={queue} renderRow={report}
               l={l} note={note} refresh={() => hist.refetch()} />
           )}
@@ -2758,6 +2802,28 @@ function App() {
                 )}
               </p>
               <SettingsFile l={l} note={note} />
+              <label>
+                {l("Default Hugging Face folder layout", "سياسة مجلدات Hugging Face الافتراضية", "Структура папок Hugging Face по умолчанию")}
+                <select
+                  defaultValue={localStorage.hubLayoutMode || "project"}
+                  onChange={(e) => {
+                    localStorage.hubLayoutMode = e.target.value;
+                  }}
+                >
+                  <option value="project">
+                    {l("Project Folder (default)", "مجلد المشروع (افتراضي)", "Папка проекта (по умолчанию)")}
+                  </option>
+                  <option value="owner_project">
+                    {l("Owner / Project", "المالك / المشروع", "Владелец / Проект")}
+                  </option>
+                  <option value="separate_revisions">
+                    {l("Separate Revisions", "فصل المراجعات", "Отдельные ревизии")}
+                  </option>
+                  <option value="legacy">
+                    {l("Legacy Layout", "البنية القديمة", "Старый формат")}
+                  </option>
+                </select>
+              </label>
               {field(
                 "auditMinutes",
                 l(

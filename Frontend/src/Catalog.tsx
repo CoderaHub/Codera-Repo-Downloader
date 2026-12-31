@@ -3,11 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   ArrowLeft, ArrowRight, Archive, ChevronRight, Copy, FileDown,
-  Folder, FolderInput, History, Search, Trash2, Undo2,
+  Folder, FolderInput, FolderOpen, FolderSync, History, Link2, RefreshCw, Search, ShieldCheck, Trash2, Undo2, Wrench,
 } from "lucide-react";
 import type { Job, Row } from "./main";
 import "./Catalog.css";
 import {Smart, type Target} from "./Smart";
+import { RepoSync } from "./RepoSync";
+import { OrganizeModal } from "./OrganizeModal";
 import { formatBytes } from "./format";
 import { identitySearchText, parseProjectIdentity, type ProjectIdentity } from "./identity";
 import { ProjectBadge } from "./ProjectBadge";
@@ -21,6 +23,16 @@ type Entry = Row & {
 };
 type Props = {
   onHub:(job:Job)=>void;
+  onQueueSync?: (spec: {
+    root: string;
+    repo: string;
+    kind: "models" | "datasets" | "spaces";
+    branch: string;
+    revision: string;
+    selectionMode: "all" | "rules" | "manual";
+    files: { name: string; size: number; digest: string }[];
+  }) => void;
+  account?: string;
   mode: "library" | "history";
   rows: Entry[];
   queue: Pick<Job, "id">[];
@@ -96,9 +108,20 @@ function exportHistory(rows: Entry[]) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 10000);
 }
 
-export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh }: Props) {
+export function Catalog({ onHub, onQueueSync, account = "", mode, rows, queue, renderRow, l, note, refresh }: Props) {
   const library = mode === "library";
   const [smart,update]=useState<Target>();
+  const [repoSyncModal, setRepoSyncModal] = useState<{
+    mode: "verify" | "update" | "repair" | "link";
+    root: string;
+    repo: string;
+    kind: "models" | "datasets" | "spaces";
+    branch: string;
+    revision?: string;
+    rowId?: string;
+  } | null>(null);
+  const [organizeRoot, setOrganizeRoot] = useState<string | null>(null);
+  const [selectedRootIdx, setSelectedRootIdx] = useState(0);
   React.useEffect(()=>{if(library && !sessionStorage.smartOpened)void invoke<Target|null>("smart_launch").then(value=>{if(value){sessionStorage.smartOpened="1";update(value)}})},[library]);
   const [project, setProject] = useState("");
   const [search, setSearch] = useState("");
@@ -180,6 +203,7 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
 
   function navigate(next: string) {
     setProject(next);
+    setSelectedRootIdx(0);
     setOrder("new");
     reset();
     dialog.current?.closest("main")?.scrollTo({ top: 0 });
@@ -272,30 +296,149 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
       </dialog>
 
       {smart&&<Smart target={smart} l={l} close={()=>update(undefined)} refresh={refresh}/>}
+      {repoSyncModal && (
+        <RepoSync
+          mode={repoSyncModal.mode}
+          initialRoot={repoSyncModal.root}
+          repo={repoSyncModal.repo}
+          kind={repoSyncModal.kind}
+          branch={repoSyncModal.branch}
+          revision={repoSyncModal.revision}
+          rowId={repoSyncModal.rowId}
+          account={account}
+          l={l}
+          lang={lang}
+          onClose={() => setRepoSyncModal(null)}
+          onQueueFiles={(spec) => {
+            onQueueSync?.(spec);
+          }}
+          onLinked={() => void refresh()}
+        />
+      )}
+      {organizeRoot !== null && (
+        <OrganizeModal
+          initialRoot={organizeRoot}
+          l={l}
+          lang={lang}
+          onClose={() => setOrganizeRoot(null)}
+          onCompleted={() => void refresh()}
+        />
+      )}
       <section className="catalog-actions">
-        {library&&<button id="smart-open" onClick={()=>current?.members[0].job.hub?onHub(current.members[0].job):update({repo:current?.name||"",roots:Array.from(current?.roots||[])})}>{l("Smart Archive Update","التحديث الذكي للأرشيف","Обновление архива")}</button>}
-        {current && <>
+        {library && !current && (
           <div className="catalog-top">
-            <button className="catalog-back" onClick={() => navigate("")}>
-              <ArrowLeft className="catalog-arrow" size={16} />{projectsLabel}
+            <button id="smart-open" onClick={()=>update({repo:"",roots:[]})}>{l("Smart Archive Update","التحديث الذكي للأرشيف","Обновление архива")}</button>
+            <button id="link-folder-btn" onClick={() => setRepoSyncModal({ mode: "link", root: "", repo: "", kind: "models", branch: "main" })}>
+              <Link2 size={16} />{l("Import / Link Folder", "استيراد أو ربط مجلد", "Привязать папку")}
             </button>
-            <ProjectBadge identity={current.identity} l={l} />
-            <em dir="ltr">{formatBytes(current.total, lang)}</em>
+            <button id="organize-repo-btn" onClick={() => setOrganizeRoot("")}>
+              <FolderSync size={16} />{l("Organize Existing Repository", "تنظيم مجلد مستودع قائم", "Организовать папку")}
+            </button>
           </div>
-          <details>
-            <summary><Folder size={16}/>{foldersLabel} · {current.roots.size}</summary>
-            {Array.from(current.roots).map((path) => (
-              <div className="catalog-path" key={path}>
-                <span dir="ltr">{path}</span>
-                <button title={l("Copy path", "نسخ المسار", "Копировать путь")}
-                  onClick={() => void run(async () => {
-                    await navigator.clipboard.writeText(path);
-                    setMessage(l("Path copied", "تم نسخ المسار", "Путь скопирован"));
-                  })}><Copy size={15} /></button>
+        )}
+        {current && (() => {
+          const rootsArr = Array.from(current.roots);
+          const safeIdx = Math.min(selectedRootIdx, Math.max(0, rootsArr.length - 1));
+          const activeRoot = rootsArr[safeIdx] || "";
+          const activeMember = current.members.find((m) => m.root === activeRoot) || current.members[0];
+          const isHubProj = !!activeMember?.job.hub;
+          return <>
+            <div className="catalog-top">
+              <button className="catalog-back" onClick={() => navigate("")}>
+                <ArrowLeft className="catalog-arrow" size={16} />{projectsLabel}
+              </button>
+              <ProjectBadge identity={current.identity} l={l} />
+              <em dir="ltr">{formatBytes(current.total, lang)}</em>
+            </div>
+            {rootsArr.length > 1 && (
+              <div className="catalog-top">
+                <label className="grow">
+                  {l("Select copy / root folder", "اختر النسخة أو مجلد الجذر", "Выберите копию")}
+                  <select value={safeIdx} onChange={(e) => setSelectedRootIdx(+e.target.value)}>
+                    {rootsArr.map((r, idx) => (
+                      <option key={r} value={idx} dir="ltr">{r}</option>
+                    ))}
+                  </select>
+                </label>
               </div>
-            ))}
-          </details>
-        </>}
+            )}
+            <div className="catalog-top">
+              <button onClick={() => {
+                if (isHubProj) {
+                  setRepoSyncModal({
+                    mode: "update",
+                    root: activeRoot,
+                    repo: activeMember.job.hub!.repo,
+                    kind: activeMember.job.hub!.kind,
+                    branch: activeMember.job.branch || "main",
+                    revision: activeMember.job.hub!.revision,
+                    rowId: activeMember.job.id,
+                  });
+                } else {
+                  update({ repo: current.name, roots: [activeRoot] });
+                }
+              }}>
+                <RefreshCw size={15} />{l("Update", "تحديث", "Обновить")}
+              </button>
+              <button onClick={() => {
+                if (isHubProj) {
+                  setRepoSyncModal({
+                    mode: "verify",
+                    root: activeRoot,
+                    repo: activeMember.job.hub!.repo,
+                    kind: activeMember.job.hub!.kind,
+                    branch: activeMember.job.branch || "main",
+                    revision: activeMember.job.hub!.revision,
+                    rowId: activeMember.job.id,
+                  });
+                } else {
+                  void run(async () => {
+                    const s = await invoke<string>("audit", { id: activeMember.job.id });
+                    setMessage(s === "Verified" ? l("Verified", "تم التحقق", "Проверено") : s);
+                  });
+                }
+              }}>
+                <ShieldCheck size={15} />{l("Verify", "فحص", "Проверить")}
+              </button>
+              <button onClick={() => {
+                if (isHubProj) {
+                  setRepoSyncModal({
+                    mode: "repair",
+                    root: activeRoot,
+                    repo: activeMember.job.hub!.repo,
+                    kind: activeMember.job.hub!.kind,
+                    branch: activeMember.job.branch || "main",
+                    revision: activeMember.job.hub!.revision,
+                    rowId: activeMember.job.id,
+                  });
+                } else {
+                  update({ repo: current.name, roots: [activeRoot] });
+                }
+              }}>
+                <Wrench size={15} />{l("Repair", "إصلاح", "Восстановить")}
+              </button>
+              <button onClick={() => setOrganizeRoot(activeRoot)}>
+                <FolderSync size={15} />{l("Organize Existing Repository", "تنظيم المجلد", "Организовать")}
+              </button>
+              <button onClick={() => void run(() => invoke("open_folder", { path: activeRoot }))}>
+                <FolderOpen size={15} />{l("Open Folder", "فتح المجلد", "Открыть папку")}
+              </button>
+            </div>
+            <details>
+              <summary><Folder size={16}/>{foldersLabel} · {current.roots.size}</summary>
+              {rootsArr.map((path) => (
+                <div className="catalog-path" key={path}>
+                  <span dir="ltr">{path}</span>
+                  <button title={l("Copy path", "نسخ المسار", "Копировать путь")}
+                    onClick={() => void run(async () => {
+                      await navigator.clipboard.writeText(path);
+                      setMessage(l("Path copied", "تم نسخ المسار", "Путь скопирован"));
+                    })}><Copy size={15} /></button>
+                </div>
+              ))}
+            </details>
+          </>;
+        })()}
         <div className="catalog-top">
           <b>{overview ? projectsLabel : recordsLabel} · {items.length}</b>
           <span className="catalog-space"/>
