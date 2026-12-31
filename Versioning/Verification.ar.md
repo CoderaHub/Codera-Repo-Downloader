@@ -2,6 +2,13 @@
 
 ## تحقق v0.0.3 — البناء 26123101
 
+### تحقق تطابق البار المطوي ودليل الاستخدام والفحص الأمني
+
+- شُغّل `Run-Dev.cmd test-local` مع ذاكرة التطوير المشتركة (`DEV_CACHE`): نجح `tsc --noEmit && vite build` خلال `1.12s`، واجتاز **90 اختبارًا محليًا** في Rust من أصل 95 (5 اختبارات متصلة متجاهلة)، مع صفر فشل وصفر تحذيرات Rust، بما فيها الاختبار الجديد `repo_sync::tests::rejects_invalid_repo_sync_params`.
+- شُغّل التطبيق فعليًا عبر `Run-Dev.cmd dev` ببيئة معزولة (`%TEMP%\codera-audit-iso`) مع CDP (`9222`) وفحص لقطات الشاشة بصريًا بالإنجليزية والعربية (RTL):
+  - تطابق ترتيب DOM حرفيًا بين الوضع الموسّع والمطوي (`1:1`) في الحالات الأربع: البداية الافتراضية المطوية (`FRESH_PARITY: true`)، وفتح قسم `GitHub` أثناء الطي ثم التوسيع (`GITHUB_OPEN_PARITY: true`)، وفتح أقسام متعددة (`MULTI_PARITY: true`)، والترتيب الأبجدي (`ALPHA_PARITY: true`).
+  - ظهور أيقونة `Globe` المميزة لـ `Hub Explorer` في البار وخريطة الدليل، وتحديث جميع موضوعات `User Guide` الـ `15` (`Topics · 15 / 15`) بنفس تصميم **Mind Map** مع نجاح البحث (`organize_journal` → `1 / 15`: `Library`).
+
 ### تحقق التحديث الذكي وتنظيم المستودعات وطيّ البار الأيسر
 
 - شُغّل `Run-Dev.cmd test-local` مع ذاكرة التطوير المشتركة (`DEV_CACHE`): نجح فحص `tsc --noEmit` وبناء Vite في `1.18s`، واجتاز **89 اختبارًا محليًا** في Rust من أصل 94 (5 اختبارات متصلة متجاهلة)، مع صفر فشل وصفر تحذيرات في وحدات `organize.rs` و`repo_sync.rs` و`transfer.rs`. شملت الاختبارات الجديدة: `organize::tests::organizes_models_collision_preserves_hidden_and_empty_dirs_and_is_idempotent`، و`crash_recovery_resume_and_rollback_from_mid_move`، و`refuses_extra_wrapper_file_without_deleting_anything`، واختبارَي `repo_sync::tests` (تصنيف جميع فئات الفروق وخطة النقل `0 B` عند التطابق)، و`hf::tests::revision_naming_collision_and_legacy_compat` (الأوضاع الأربعة ومنع التكرار والتوافق القديم).
