@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 rules = {
+    "Hugging Face": rb"\bhf_[a-zA-Z0-9]{24,}\b",
     "GitHub": rb"(?:gh[pousr]_[a-zA-Z0-9]{30,}|github_pat_[a-zA-Z0-9_]{40,})",
     "key": rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----",
     "AWS": rb"(?:AKIA|ASIA)[A-Z0-9]{16}",
