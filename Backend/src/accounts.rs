@@ -26,7 +26,7 @@ fn now() -> u64 {
 
 #[cfg(windows)]
 #[path = "protection.rs"]
-mod protection;
+pub(crate) mod protection;
 #[path = "renewal.rs"]
 mod renewal;
 

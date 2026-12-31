@@ -77,7 +77,9 @@ impl Drop for Output {
 
 fn entropy(key: &str) -> Result<String> {
     ensure!(
-        key == "active" || key.strip_prefix("account/").is_some_and(valid_login),
+        key == "active" || key.strip_prefix("account/").is_some_and(valid_login)
+            || key.strip_prefix("hub/").is_some_and(|n| !n.is_empty() && n.len() <=128 &&
+                n.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_.".contains(&b))),
         "Invalid credential target"
     );
     // GitHub logins and Windows credential targets are case insensitive.
@@ -144,7 +146,7 @@ fn checked_text<'a>(key: &str, bytes: &'a [u8]) -> Result<&'a str> {
     Ok(text)
 }
 
-pub(super) fn seal(key: &str, value: &str) -> Result<Vec<u8>> {
+pub(crate) fn seal(key: &str, value: &str) -> Result<Vec<u8>> {
     let context = entropy(key)?;
     checked_text(key, value.as_bytes())?;
     let output = transform(&context, value.as_bytes(), true)?;
@@ -160,7 +162,7 @@ pub(super) fn seal(key: &str, value: &str) -> Result<Vec<u8>> {
     Ok(result)
 }
 
-pub(super) fn unseal(key: &str, blob: &[u8]) -> Result<String> {
+pub(crate) fn unseal(key: &str, blob: &[u8]) -> Result<String> {
     let context = entropy(key)?;
     ensure!((1..=LIMIT).contains(&blob.len()), "Invalid credential length");
     if blob[0] != 0 {
