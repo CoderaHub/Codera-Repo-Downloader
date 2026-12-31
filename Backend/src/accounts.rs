@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 // Public registration of the desktop client. Forks replace both values here.
 const OAUTH_CLIENT_ID: &str = "Ov23lik3vMPI99nWvsDM";
-const OAUTH_APP_NAME: &str = "CoderaHub Release Archivist";
+const OAUTH_APP_NAME: &str = "Codera Repo Downloader";
 
 fn client_identity(custom: Option<&str>) -> Result<String> {
     let id = custom.map(str::trim).filter(|v| !v.is_empty()).unwrap_or(OAUTH_CLIENT_ID);
