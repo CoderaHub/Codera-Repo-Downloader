@@ -1,6 +1,7 @@
 export const ru: Record<string, string> = {
   "available releases": "доступных выпусков",
   "New download": "Новая загрузка",
+  "New Download": "Новая загрузка",
   Queue: "Очередь",
   Library: "Библиотека",
   History: "История",
@@ -98,6 +99,8 @@ export const ru: Record<string, string> = {
   Downloading: "Загрузка",
   Repository: "Репозиторий",
   "Download options": "Параметры загрузки",
+  "Developer Tools": "Инструменты",
+  "User Guide": "Руководство",
   "Choose a repository to get started": "Выберите репозиторий",
   Browse: "Обзор",
   "No archives yet": "Архивов пока нет",

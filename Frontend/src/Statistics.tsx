@@ -1,10 +1,13 @@
 import { memo, useMemo, useState } from "react";
 import { ChartColumn, CheckCheck, Files, FolderGit2, HardDrive, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { formatBytes } from "./format";
+import { parseProjectIdentity, platformOptionText, type ProjectIdentity } from "./identity";
+import { ProjectBadge } from "./ProjectBadge";
 import "./Statistics.css";
 
 type RecordRow = {
-  job: { repo: string };
+  job: { repo: string; hub?: { kind?: string; repo?: string } | null };
   time: number;
   state: string;
   result?: { bytes: number; count: number };
@@ -30,18 +33,18 @@ function summarize(
   today: number,
 ) {
   const totals = empty();
-  const projects = new Map<string, Totals & { name: string }>();
+  const projects = new Map<string, Totals & { name: string; identity: ProjectIdentity }>();
   const timeline = new Map<number, { bytes: number; done: number }>();
   const states = { done: 0, failed: 0, cancelled: 0, pending: 0 };
   let first = today;
   let last = today;
   for (const row of rows) {
-    const name = row.job.repo;
-    const key = name.toLowerCase();
+    const identity = parseProjectIdentity(row.job.repo, row.job.hub);
+    const key = identity.key;
     if (project && project !== key) continue;
     const day = localDay(row.time);
     if (days && !(day > today - days && day <= today)) continue;
-    const current = projects.get(key) ?? { name, ...empty() };
+    const current = projects.get(key) ?? { name: identity.displayName, identity, ...empty() };
     projects.set(key, current);
     current.attempts++;
     totals.attempts++;
@@ -96,9 +99,13 @@ function Statistics({ rows }: { rows: readonly RecordRow[] }) {
   const [ascending, setAscending] = useState(false);
   const [limit, setLimit] = useState(8);
   const repos = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const { job } of rows) names.set(job.repo.toLowerCase(), job.repo);
-    return new Map([...names].sort(([a], [b]) => a.localeCompare(b)));
+    const names = new Map<string, ProjectIdentity>();
+    for (const { job } of rows) {
+      const id = parseProjectIdentity(job.repo, job.hub);
+      names.set(id.key, id);
+    }
+    return new Map([...names].sort(([, a], [, b]) =>
+      a.displayName.localeCompare(b.displayName) || a.key.localeCompare(b.key)));
   }, [rows]);
   const project = repos.has(selected) ? selected : "";
   const today = localDay(Date.now() / 1000);
@@ -111,18 +118,12 @@ function Statistics({ rows }: { rows: readonly RecordRow[] }) {
     return comparison * (ascending ? 1 : -1) || a.name.localeCompare(b.name);
   }), [projects, rank, ascending]);
   const numbers = new Intl.NumberFormat(lang);
-  const decimals = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
   const percent = new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 1 });
   const dates = new Intl.DateTimeFormat(lang, {
     day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
   });
   const date = (day: number) => dates.format(day * dayMs);
-  const size = (n: number) => {
-    const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
-    let i = 0;
-    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-    return decimals.format(n) + " " + units[i];
-  };
+  const size = (n: number) => formatBytes(n, lang);
   const clear = () => { setSelected(""); setDays(0); setLimit(8); };
   const reset = l("Reset filters", "إعادة ضبط الفلاتر", "Сбросить фильтры");
   const repository = l("Project", "المشروع", "Проект");
@@ -166,7 +167,7 @@ function Statistics({ rows }: { rows: readonly RecordRow[] }) {
         <select aria-label={repository} value={project}
           onChange={e => { setSelected(e.target.value); setLimit(8); }}>
           <option value="">{all}</option>
-          {Array.from(repos, ([key, name]) => <option key={key} value={key} dir="ltr">{name}</option>)}
+          {Array.from(repos, ([key, id]) => <option key={key} value={key}>{platformOptionText(id, l)}</option>)}
         </select>
         <div className="insight-switch" role="group" aria-label={l("Period", "الفترة", "Период")}>
           {periods.map((n, i) => <button key={n} aria-pressed={days === n}
@@ -262,10 +263,10 @@ function Statistics({ rows }: { rows: readonly RecordRow[] }) {
                     }}>{title} {rank === key && (ascending ? "↑" : "↓")}</button>
                   </th>)}</tr></thead>
                 <tbody>{ranked.slice(0, limit).map(row => (
-                  <tr key={row.name}>
-                    <td><button onClick={() => setSelected(row.name.toLowerCase())}
-                      aria-label={l("Filter by ", "تصفية حسب ", "Выбрать ") + row.name}>
-                      <bdi dir="ltr">{row.name}</bdi>
+                  <tr key={row.identity.key}>
+                    <td><button onClick={() => setSelected(row.identity.key)}
+                      aria-label={l("Filter by ", "تصفية حسب ", "Выбрать ") + platformOptionText(row.identity, l)}>
+                      <ProjectBadge identity={row.identity} l={l} compact />
                     </button></td>
                     <td>{numbers.format(row.attempts)}</td>
                     <td>{numbers.format(row.done)}</td>

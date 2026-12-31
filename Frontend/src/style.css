@@ -893,14 +893,14 @@ dialog .wrap{margin-top:20px}.app .danger{background:#ae293c;color:white}
 .app.folded{grid-template-columns:58px minmax(0,1fr)}
 aside{grid-row:3;grid-column:1;min-width:0;transition:opacity .2s}
 .folded aside{padding-inline:7px;overflow-x:hidden}
-.tools,.tabs{display:flex;gap:6px;align-items:center;background:var(--bar);border-bottom:1px solid var(--line);padding:5px 10px}
-.tools{grid-row:2;grid-column:1;position:relative;z-index:12}
-.folded .tools{grid-column:1/-1;width:154px}
-.tabs{grid-column:2;grid-row:2;overflow:auto;white-space:nowrap}
-.folded .tabs{padding-inline-start:104px}
+.toolbar{grid-row:2;grid-column:1/-1;display:flex;align-items:stretch;min-width:0;background:var(--bar);border-bottom:1px solid var(--line);z-index:12}
+.tools,.tabs{display:flex;gap:6px;align-items:center;padding:5px 10px}
+.tools{flex:none;position:relative;z-index:13;border-inline-end:1px solid var(--line);background:var(--bar)}
+.tabs{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;white-space:nowrap}
 .tools button,.tabs button{height:32px;font-size:13px;background:transparent;border-color:transparent}
 .tools button:hover,.tabs button:hover,.tabs button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
-.tabs button{flex:none}.tabs .add-project{position:sticky;inset-inline-end:0;background:var(--surface);color:var(--accent);border-color:var(--line)}
+.tools .fold{padding:4px 6px;min-height:32px;width:36px;color:var(--accent);justify-content:center;flex:none}
+.tabs button{flex:none}.tabs .add-project{position:sticky;inset-inline-end:0;background:var(--surface);color:var(--accent);border-color:var(--line);z-index:2;box-shadow:0 0 0 6px var(--bar)}
 
 .popup{position:absolute;top:42px;inset-inline-start:12px;background:var(--surface);padding:8px;border-radius:12px;border:1px solid var(--line);box-shadow:0 12px 32px #0003;width:200px}
 .popup button{width:100%;justify-content:flex-start}

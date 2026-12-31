@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ShieldCheck, Files, FileDown } from "lucide-react";
 import { defaults, store, type Config, type Row, type Job } from "./main";
+import { parseProjectIdentity } from "./identity";
+import { ProjectBadge } from "./ProjectBadge";
+import { displayReleaseTag } from "./naming";
 type Local = (en: string, ar: string, ru: string) => string;
 type Feedback = { l: Local; note: (text: string) => void };
 type Audit = { checked: number; failed: Record<string, string> };
@@ -95,7 +98,7 @@ export function Integrity({
             .filter((r) => result.failed[r.job.id])
             .map((r) => (
               <p key={r.job.id}>
-                {r.job.repo} · {r.job.r.tag} · {result.failed[r.job.id]}{" "}
+                <ProjectBadge identity={parseProjectIdentity(r.job.repo, r.job.hub)} l={l} compact /> · {displayReleaseTag(r.job.r.tag, l)} · {result.failed[r.job.id]}{" "}
                 <button onClick={() => retry(r.job, true)}>
                   {l(
                     "Repair in new copy",

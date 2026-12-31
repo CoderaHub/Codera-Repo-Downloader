@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { formatBytes } from "./format";
+import { displayReleaseTag } from "./naming";
 import "./Smart.css";
 
 export type Target = {
@@ -35,7 +37,7 @@ type Props = {
   refresh: () => Promise<unknown>;
 };
 const actionable = (x: Item) => ["missing", "damaged"].includes(x.status);
-const size = (n: number) => (n / 1048576).toFixed(1) + " MiB";
+const size = (n: number) => formatBytes(n, document.documentElement.lang || "en");
 export function Smart({ target, l, close, refresh }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [win, onlyWindows] = useState(!!target.windows);
@@ -406,7 +408,7 @@ export function Smart({ target, l, close, refresh }: Props) {
                       }
                     />
                     <b dir="ltr">
-                      {x.tag}
+                      {displayReleaseTag(x.tag, l)}
                       {x.pre ? " · Pre" : ""}
                     </b>
                     <span dir="ltr">
@@ -452,7 +454,7 @@ export function Smart({ target, l, close, refresh }: Props) {
             <div className="smart-list">
               {choices.map((i) => (
                 <div key={i} dir="ltr">
-                  {lines[i].tag} · {lines[i].name} · {state[lines[i].status]}
+                  {displayReleaseTag(lines[i].tag, l)} · {lines[i].name} · {state[lines[i].status]}
                 </div>
               ))}
             </div>

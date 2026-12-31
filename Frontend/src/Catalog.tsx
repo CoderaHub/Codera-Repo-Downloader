@@ -8,6 +8,10 @@ import {
 import type { Job, Row } from "./main";
 import "./Catalog.css";
 import {Smart, type Target} from "./Smart";
+import { formatBytes } from "./format";
+import { identitySearchText, parseProjectIdentity, type ProjectIdentity } from "./identity";
+import { ProjectBadge } from "./ProjectBadge";
+import { displayReleaseTag, isSnapshotTag } from "./naming";
 
 type Entry = Row & {
   hiddenLibrary?: boolean;
@@ -28,6 +32,7 @@ type Props = {
 type Group = {
   key: string;
   name: string;
+  identity: ProjectIdentity;
   members: Entry[];
   roots: Set<string>;
   total: number;
@@ -39,11 +44,18 @@ const pageSize = 20;
 function projects(rows: Entry[]) {
   const groups = new Map<string, Group>();
   for (const row of rows) {
-    const name = row.job.repo, key = name.toLowerCase();
-    let group = groups.get(key);
+    const identity = parseProjectIdentity(row.job.repo, row.job.hub);
+    let group = groups.get(identity.key);
     if (!group) {
-      group = { key, name, members: [], roots: new Set(), total: 0 };
-      groups.set(key, group);
+      group = {
+        key: identity.key,
+        name: identity.rawRepo,
+        identity,
+        members: [],
+        roots: new Set(),
+        total: 0,
+      };
+      groups.set(identity.key, group);
     }
     group.members.push(row);
     group.roots.add(row.root);
@@ -52,23 +64,28 @@ function projects(rows: Entry[]) {
   return groups;
 }
 
-function size(value: number) {
-  const index = value > 0 ? Math.min(5, Math.floor(Math.log2(value) / 10)) : 0;
-  return (value / 1024 ** index).toFixed(index ? 1 : 0) +
-    " " + ["B", "KiB", "MiB", "GiB", "TiB", "PiB"][index];
-}
-
-function matches(row: Entry, key: string) {
-  return !key || [row.job.repo, row.job.r.tag, row.result?.path, row.root, row.error]
-    .some((part) => part?.toLowerCase().includes(key));
+function matches(row: Entry, key: string, l: Props["l"]) {
+  if (!key) return true;
+  const id = parseProjectIdentity(row.job.repo, row.job.hub);
+  const tagText = isSnapshotTag(row.job.r.tag)
+    ? `${row.job.r.tag} ${displayReleaseTag(row.job.r.tag, l)} source snapshot`
+    : row.job.r.tag;
+  return [
+    identitySearchText(id, l),
+    tagText,
+    row.result?.path,
+    row.root,
+    row.error,
+  ].some((part) => part?.toLowerCase().includes(key));
 }
 
 // History exports include only visible metadata, never job settings, URLs or credentials.
 function exportHistory(rows: Entry[]) {
-  const records = rows.map(({ job, time, state, result, root }) => ({
+  const records = rows.map(({ job, time, state, result, root, summary }) => ({
     repository: job.repo, tag: job.r.tag, state,
     timestamp: new Date(time * 1000).toISOString(),
     root, path: result?.path, bytes: result?.bytes, files: result?.count,
+    ...(summary ? { summary } : {}),
   }));
   const anchor = document.createElement("a");
   anchor.href = URL.createObjectURL(new Blob(
@@ -114,21 +131,24 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
   const current = groups.get(project);
   const overview = library && !current;
   const key = search.trim().toLowerCase();
+  const lang = document.documentElement.lang || "en";
   const items = useMemo(() => {
     if (overview) {
       const data = Array.from(groups.values())
-        .filter((g) => !key || g.members.some((row) => matches(row, key)));
+        .filter((g) => !key || g.members.some((row) => matches(row, key, l)));
       if (order === "size") data.sort((a, b) => b.total - a.total);
-      if (order === "name") data.sort((a, b) => a.name.localeCompare(b.name));
+      if (order === "name") data.sort((a, b) => a.identity.displayName.localeCompare(b.identity.displayName) || a.key.localeCompare(b.key));
       return data;
     }
     const data = (current?.members || entries)
-      .filter((row) => (!state || row.state === state) && matches(row, key));
+      .filter((row) => (!state || row.state === state) && matches(row, key, l));
     if (order === "size") data.sort((a, b) => (b.result?.bytes || 0) - (a.result?.bytes || 0));
     if (order === "name") data.sort((a, b) =>
-      a.job.repo.localeCompare(b.job.repo) || a.job.r.tag.localeCompare(b.job.r.tag, undefined, { numeric: true }));
+      parseProjectIdentity(a.job.repo, a.job.hub).displayName.localeCompare(parseProjectIdentity(b.job.repo, b.job.hub).displayName) ||
+      a.job.repo.localeCompare(b.job.repo) ||
+      a.job.r.tag.localeCompare(b.job.r.tag, undefined, { numeric: true }));
     return data;
-  }, [overview, current, entries, groups, key, state, order]);
+  }, [overview, current, entries, groups, key, state, order, lang]);
   const queued = useMemo(() => new Set(queue.map((job) => job.id)), [queue]);
   const available = (r: Entry) => !queued.has(r.job.id);
   const last = Math.max(0, Math.ceil(items.length / pageSize) - 1);
@@ -226,7 +246,10 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
       <dialog ref={dialog} aria-labelledby="catalog-title" onClose={() => setRequest(undefined)}>
         <h2 id="catalog-title">{request?.title}</h2>
         <p>{recordsLabel} · {request?.records.length}</p>
-        <p dir="ltr">{Array.from(new Set(request?.records.map((r) => r.job.repo))).slice(0, 4).join(" · ")}</p>
+        <p>{Array.from(new Set(request?.records.map((r) => {
+          const id = parseProjectIdentity(r.job.repo, r.job.hub);
+          return id.displayName;
+        }))).slice(0, 4).join(" · ")}</p>
         <p>{library
           ? l("Only library entries will be removed. Files and history stay intact. You can undo this action.",
               "ستُزال التسجيلات من المكتبة فقط. ستبقى الملفات والسجل كما هما، ويمكنك التراجع.",
@@ -256,8 +279,8 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
             <button className="catalog-back" onClick={() => navigate("")}>
               <ArrowLeft className="catalog-arrow" size={16} />{projectsLabel}
             </button>
-            <strong dir="ltr">{current.name}</strong>
-            <em dir="ltr">{size(current.total)}</em>
+            <ProjectBadge identity={current.identity} l={l} />
+            <em dir="ltr">{formatBytes(current.total, lang)}</em>
           </div>
           <details>
             <summary><Folder size={16}/>{foldersLabel} · {current.roots.size}</summary>
@@ -361,7 +384,9 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
 
       {visible.map((item) => {
         const id = itemId(item), records = members(item);
-        const name = "members" in item ? item.name : item.job.repo + " " + item.job.r.tag;
+        const name = "members" in item
+          ? item.identity.displayName
+          : parseProjectIdentity(item.job.repo, item.job.hub).displayName + " " + displayReleaseTag(item.job.r.tag, l);
         const locked = busy || !records.every(available);
         const remove = l("Remove", "إزالة", "Убрать") + " " + name;
         return <div key={id} className={"catalog-row" + (selected.has(id) ? " is-checked" : "")}>
@@ -371,11 +396,11 @@ export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh 
             <button className="catalog-project" onClick={() => navigate(item.key)}>
               <span className="catalog-icon"><Folder size={21}/></span>
               <span className="catalog-title">
-                <strong dir="ltr">{item.name}</strong>
+                <ProjectBadge identity={item.identity} l={l} />
                 <small>{recordsLabel} · {item.members.length}　{foldersLabel} · {item.roots.size}</small>
               </span>
               <span className="catalog-stats" dir="ltr">
-                {size(item.total)}
+                {formatBytes(item.total, lang)}
                 <small>{new Date(item.members[0].time * 1000).toLocaleDateString()}</small>
               </span>
               <ChevronRight className="catalog-arrow" size={18}/>

@@ -1,4 +1,23 @@
-import { summarize, smoothRate, duration, type Transfer } from "./progress";
+import { summarize, updateRateSample, type RateSample, type Transfer } from "./progress";
+import { formatBytes, formatRate, formatDurationMs, formatDurationSeconds } from "./format";
+import { parseProjectIdentity, platformOptionText, kindLabel } from "./identity";
+import { ProjectBadge } from "./ProjectBadge";
+import {
+  SNAPSHOT_TAG,
+  isSnapshotTag,
+  displayReleaseTag,
+  resolveProjectName,
+  releaseOutputName,
+} from "./naming";
+import {
+  defaultNavLayout,
+  isDefaultNavLayout,
+  loadNavLayout,
+  resolveActiveNavKey,
+  type NavLayout,
+} from "./navigation";
+import { TransferView, type TransferItem } from "./TransferView";
+import { ProjectTabs } from "./ProjectTabs";
 import { useContextMenu, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Catalog } from "./Catalog";
@@ -23,6 +42,7 @@ import { ru } from "./ru";
 import {
   GitBranch,
   Menu,
+  PanelsTopLeft,
   SlidersHorizontal,
   FolderDown,
   PackageOpen,
@@ -179,6 +199,19 @@ type Job = Config & {
   branch: string;
   repo: string;
 };
+type SummaryData = {
+  startedAt: number;
+  finishedAt: number;
+  totalMs: number;
+  transferMs: number;
+  processingMs: number;
+  pausedMs: number;
+  transferredBytes: number;
+  avgSpeedBps?: number | null;
+  reusedBytes: number;
+  importedOnly: boolean;
+  outcome: string;
+};
 type Row = {
   hiddenLibrary?: boolean;
   hiddenHistory?: boolean;
@@ -188,6 +221,7 @@ type Row = {
   root: string;
   folder?: string;
   error?: string;
+  summary?: SummaryData;
   result?: {
     bytes: number;
     path: string;
@@ -214,56 +248,52 @@ const store = create<Store>()(
     },
   ),
 );
-type Sample = {
-  estimate?: number;
+type Sample = RateSample & {
   id: string;
   file: string;
-  state: string;
-  done: number;
-  size: number;
-  rate: number;
   wait: number;
-  at: number;
 };
 // Restored samples are display hints only. Rust checks the partial file before resuming.
 type Checkpoint = Pick<Sample, "estimate" | "id" | "file" | "done" | "size">;
 const samples = new Map<string, Sample>();
+const progressListeners = new Set<() => void>();
+let progressVersion = 0;
+let progressTimer = 0;
+function notifyProgress() {
+  progressVersion++;
+  for (const fn of progressListeners) fn();
+}
+function subscribeProgress(fn: () => void) {
+  progressListeners.add(fn);
+  return () => {
+    progressListeners.delete(fn);
+  };
+}
+function scheduleProgressTick() {
+  if (progressTimer) return;
+  progressTimer = window.setTimeout(() => {
+    progressTimer = 0;
+    notifyProgress();
+  }, 350);
+}
+function useProgressTick() {
+  return React.useSyncExternalStore(subscribeProgress, () => progressVersion);
+}
+function ProgressTabsHost(props: React.ComponentProps<typeof ProjectTabs>) {
+  useProgressTick();
+  return <ProjectTabs {...props} />;
+}
+function QueueLiveHost({ render }: { render: () => React.ReactNode }) {
+  useProgressTick();
+  return <>{render()}</>;
+}
 const set = store.setState;
-const bytes = (n: number) => {
-  let k = 0;
-  while (n >= 1024 && k < 4) {
-    n /= 1024;
-    k++;
-  }
-  return n.toFixed(k ? 1 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][k];
-};
 const version = (x: string) => x.replace(/^v(?=\d)/i, "");
 function projectName(repo: string, c: Config) {
-  const raw = repo.split("/").pop() || "";
-  if (c.naming === "custom")
-    return c.aliases?.[repo.toLowerCase()]?.trim() || raw;
-  return c.naming === "title"
-    ? raw.replace(
-        /(^|[-_.\s])(\p{L})/gu,
-        (_, sep, ch) => sep + ch.toUpperCase(),
-      )
-    : raw;
+  return resolveProjectName(repo, c);
 }
 function nameOf(p: Plan, r: Rel, c: Config) {
-  const project = projectName(p.repo, c);
-  const values: Record<string, string> = {
-    ProjectName: project,
-    Repository: p.repo.split("/")[1],
-    Owner: p.repo.split("/")[0],
-    Version: version(r.tag),
-    Tag: r.tag,
-    PublishDate: r.date.slice(0, 10),
-    ReleaseType: r.direct ? "Direct" : r.pre ? "Pre-release" : "Stable",
-    CustomName: c.custom || project,
-  };
-  return r.tag === "no-published-release"
-    ? project + "-" + r.tag
-    : c.template.replace(/\{(\w+)\}/g, (_, k) => values[k] ?? k);
+  return releaseOutputName(p.repo, r, c, defaults.template);
 }
 function classify(a: FileRow) {
   const n = a.name.toLowerCase();
@@ -646,12 +676,13 @@ function App() {
       document.removeEventListener("keydown", key);
     };
   }, [menu]);
-  const [now, setNow] = useState(Date.now);
+  const lang = i.language;
+  const bytes = (n: number) => formatBytes(n, lang);
   useEffect(() => {
-    if (!busy || tab !== 1) return;
-    const id = setInterval(() => setNow(Date.now()), 350);
+    if (!busy) return;
+    const id = window.setInterval(notifyProgress, 350);
     return () => clearInterval(id);
-  }, [busy, tab]);
+  }, [busy]);
   const removeLabel = l("Remove", "إزالة", "Удалить");
   function ask(job: Job, path: string, group?: Job[]) {
     if (pendingDelete.current.size) return;
@@ -709,19 +740,24 @@ function App() {
       : retained ? l("Download removed. Unverified or edited files were kept.", "تمت الإزالة مع الاحتفاظ بالملفات المعدّلة أو غير المثبتة الملكية.", "Загрузка удалена. Изменённые или непроверенные файлы сохранены.")
       : l("Removed the download and its files.", "تمت إزالة التنزيل وملفاته.", "Загрузка и её файлы удалены."));
   }
-  function transfers(j: Job, hint = 0) {
-    const paused = frozen(j), packing = finalizing[j.id];
+  function transfers(j: { id: string; batch: string; repo: string; source_info?: { estimated: number }; r: { files: { name: string; size: number; selected: boolean; source: boolean }[] } }, hint = 0): TransferItem[] {
+    const isStopped = frozen(j as Job), isPacking = !!finalizing[j.id];
+    const nowMono = performance.now();
     return j.r.files.filter(a => a.selected).map(a => {
       const p = samples.get(j.id + ":" + a.name);
-      const stale = !p || now - p.at >= 2500;
-      const size = p?.size || a.size || (packing ? p?.done : 0) || 0;
+      const stale = !p || nowMono - p.at >= 2500;
+      const size = p?.size || a.size || (isPacking ? p?.done : 0) || 0;
+      const activeDl = !isStopped && !isPacking && !stale && p?.state === "downloading";
       return {
-        name: a.name, size, estimate: a.source ? p?.estimate || j.source_info?.estimated || hint : 0,
-        done: packing ? size : p?.done || 0,
-        rate: !paused && !packing && !stale && p?.state === "downloading" ? p.rate : 0,
-        state: packing ? "done" : p?.state === "downloading" && !paused && stale
+        name: a.name,
+        size,
+        estimate: a.source ? p?.estimate || j.source_info?.estimated || hint : 0,
+        done: isPacking ? size : p?.done || 0,
+        rate: activeDl ? p.rate : 0,
+        etaRate: activeDl ? p.etaRate : 0,
+        state: isPacking ? "done" : p?.state === "downloading" && !isStopped && stale
           ? "waiting" : p?.state || "queued",
-        wait: p ? Math.max(0, p.wait - Math.floor((now - p.at) / 1000)) : 0,
+        wait: p && p.wait > 0 ? Math.max(0, p.wait - Math.floor((nowMono - p.at) / 1000)) : 0,
       };
     });
   }
@@ -749,12 +785,23 @@ function App() {
     return approx(n) + bytes(n.total);
   }
   function eta(n: ReturnType<typeof summarize>, stopped: boolean) {
+    if (n.checking && n.remaining === 0) return l("Verifying", "جارٍ التحقق", "Проверка");
     if (n.remaining === 0) return "00:00:00";
     if (stopped) return l("Paused", "متوقف مؤقتًا", "Пауза");
     if (n.unknown) return l("Unknown size","الحجم غير معروف","Размер неизвестен");
     return n.seconds === null ? l("Waiting for data","بانتظار البيانات","Ожидание данных") :
-      "≈ " + duration(n.seconds);
+      "≈ " + formatDurationSeconds(n.seconds);
   }
+  const sampleHintForBatch = (pending: readonly { id: string; r: { files: { name: string; selected: boolean; source: boolean }[] } }[]) => {
+    let hint = 0;
+    for (const job of pending) for (const a of job.r.files) {
+      if (!a.source || !a.selected) continue;
+      const sample = samples.get(job.id + ":" + a.name);
+      const found = sample?.size || sample?.estimate;
+      if (found) hint = found;
+    }
+    return hint;
+  };
   function overview() {
     const pending = queue.filter(j => focus?j.batch === focus:matches(j));
     if (!pending.length) return null;
@@ -762,16 +809,14 @@ function App() {
     const completed = rows.filter(h => h.state === "done" && groups.has(h.job.batch) && !ids.has(h.job.id));
     if (pending.length + completed.length < 2) return null;
     const hints = new Map<string, number>();
-    for (const job of pending) for (const a of job.r.files) {
-      if (!a.source || !a.selected) continue;
-      const sample = samples.get(job.id + ":" + a.name);
-      const hint = sample?.size || sample?.estimate;
-      if (hint) hints.set(job.batch, hint);
+    for (const batch of groups) {
+      const hint = sampleHintForBatch(pending.filter(j => j.batch === batch));
+      if (hint) hints.set(batch, hint);
     }
     const parts: Transfer[] = pending.flatMap(j => transfers(j, hints.get(j.batch)));
     for (const h of completed) {
       const size = h.result?.bytes || 0;
-      parts.push({size, done: size, rate: 0});
+      parts.push({ size, done: size, rate: 0, state: "done" });
     }
     const n = summarize(parts);
     const blocked = paused || pending.some(j => held.includes(j.batch));
@@ -783,106 +828,35 @@ function App() {
       </div>
       {bar(n,label)}
       <div className="line"><span>{l("Download time left","وقت التنزيل المتبقي","Осталось до загрузки")} <bdi>{eta(n,blocked)}</bdi></span>
-        <span className="grow"/><bdi dir="ltr">{bytes(n.rate)}/s</bdi></div>
+        <span className="grow"/><bdi dir="ltr">{formatRate(n.rate, lang)}</bdi></div>
       {n.estimated && <small>{estimatedSize}</small>}
     </section>;
   }
   function meter(j: Job) {
-    const paused = frozen(j), packing = finalizing[j.id];
+    const isStopped = frozen(j), isPacking = !!finalizing[j.id];
     const list = transfers(j);
-    const n = summarize(list);
-    const { done, rate } = n;
-    const states: Record<string, string> = {
-      paused: l("Paused", "متوقف مؤقتًا", "Пауза"),
-      restored: l("Last reported", "آخر تقدم مسجل", "Последние данные"),
-      waiting: l("Waiting for data", "بانتظار البيانات", "Ожидание данных"),
-      queued: l("Queued", "بالانتظار", "В очереди"),
-      connecting: l("Connecting", "جارٍ الاتصال", "Подключение"),
-      retry: l("Retry in", "إعادة المحاولة بعد", "Повтор через"),
-      checking: l("Verifying", "جارٍ التحقق", "Проверка"),
-      done: l("Verified", "تم التحقق", "Проверено"),
-      downloading: t("جارٍ التنزيل", "Downloading"),
-      failed: l("Failed", "فشل", "Ошибка"),
-    };
     return (
-      <div className="metrics">
-        <div className="stats">
-          {[
-            [l("Downloaded", "تم تنزيل", "Загружено"), bytes(done)],
-            [
-              l("Total size", "الحجم الكلي", "Размер"),
-              sizeText(n),
-            ],
-            [
-              l("Speed", "السرعة الحالية", "Скорость"),
-              packing ? "—" : bytes(rate) + "/s",
-            ],
-            [
-              l("Download time left","وقت التنزيل المتبقي","Осталось до загрузки"),
-              eta(n, paused && !packing),
-            ],
-          ].map(([k, v]) => (
-            <div key={k}>
-              <small>{k}</small>
-              <b dir="ltr">{v}</b>
-            </div>
-          ))}
-        </div>
-        <div className="line">
-          <strong>
-            {packing
-              ? j.engine === "none"
-                ? l("Saving files", "حفظ الملفات", "Сохранение")
-                : l(
-                    "Packing and verifying",
-                    "ضغط الأرشيف وفحصه",
-                    "Упаковка и проверка",
-                  )
-              : paused
-                ? l("Paused", "متوقف مؤقتًا", "Пауза")
-                : percentText(n)}
-          </strong>
-          {bar(n, j.name)}
-          <span dir="ltr">
-            {list.filter((v) => v.state === "done").length}/{list.length}
-          </span>
-        </div>
-        <div className="transfer-detail">
-          {j.source_info && <span>
-            {l("Full snapshot", "لقطة كاملة", "Полный снимок")} · {j.source_info.files} {l("files", "ملفًا", "файлов")} ·{" "}
-            {largestGroup(j.source_info)}
-          </span>}
-          {n.estimated && <span>{estimatedSize}</span>}
-          {n.remaining !== null && <span>{l("Remaining","المتبقي","Осталось")} <bdi>{approx(n)}{bytes(n.remaining)}</bdi></span>}
-          {paused && <bdi>{percentText(n)}</bdi>}
-        </div>
-        {list.map((v) => {
-          const file = summarize([v]);
-          return (
-          <div className="sample" key={v.name}>
-            <div className="line">
-              <b dir="ltr" className="grow">
-                {v.name}
-              </b>
-              <small>
-                {paused && ["downloading", "retry", "connecting"].includes(v.state)
-                  ? states.paused
-                  : states[v.state]}{" "}
-                {!paused && v.state === "retry" && v.wait + "s"}
-              </small>
-            </div>
-            <div dir="ltr">
-              {bytes(v.done)} / {sizeText(file)} ·{" "}
-              {percentText(file)}{" "}
-              {v.state === "downloading" && !paused
-                ? " · " + bytes(v.rate) + "/s"
-                : ""}
-            </div>
-            {bar(file, v.name)}
-          </div>
-          );
-        })}
-      </div>
+      <TransferView
+        jobId={j.id}
+        jobName={j.name}
+        engine={j.engine}
+        items={list}
+        paused={isStopped}
+        packing={isPacking}
+        lang={lang}
+        l={l}
+        t={t}
+        unknownSize={unknownSize}
+        estimatedSize={estimatedSize}
+        sourceDetail={
+          j.source_info ? (
+            <span>
+              {l("Full snapshot", "لقطة كاملة", "Полный снимок")} · {j.source_info.files} {l("files", "ملفًا", "файлов")} ·{" "}
+              {largestGroup(j.source_info)}
+            </span>
+          ) : undefined
+        }
+      />
     );
   }
   const hist = useQuery({
@@ -996,9 +970,15 @@ function App() {
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
     const un = listen<Sample>("progress", ({ payload: p }) => {
-      const key = p.id + ":" + p.file, at = Date.now(), prev = samples.get(key);
-      samples.set(key, { ...p, at, estimate: p.estimate || prev?.estimate,
-        rate: smoothRate(prev, p, at) });
+      const key = p.id + ":" + p.file, at = performance.now(), prev = samples.get(key);
+      const updated = updateRateSample(prev, p, at);
+      samples.set(key, {
+        ...updated,
+        id: p.id,
+        file: p.file,
+        wait: p.wait || 0,
+      });
+      scheduleProgressTick();
     });
     const work = listen<{ id: string; folder: string }>("workspace", (e) =>
       setWorkspace((old) => ({ ...old, [e.payload.id]: e.payload.folder })),
@@ -1010,6 +990,10 @@ function App() {
       work.then((f) => f());
       phase.then((f) => f());
       un.then((f) => f());
+      if (progressTimer) {
+        clearTimeout(progressTimer);
+        progressTimer = 0;
+      }
     };
   }, []);
   useEffect(() => {
@@ -1076,7 +1060,7 @@ function App() {
     }
   }, [queue, limit, held, hist.isSuccess, paused, clock]);
   const nav = [
-    t("تنزيل جديد", "New download"),
+    t("تنزيل جديد", "New Download"),
     t("قائمة الانتظار", "Queue"),
     t("المكتبة", "Library"),
     t("السجل", "History"),
@@ -1085,14 +1069,15 @@ function App() {
     l("Repositories", "المستودعات", "Репозитории"),
     l("Watchlist", "المتابعة", "Наблюдение"),
     l("Accounts", "الحسابات", "Аккаунты"),
-    l("Developer tools", "أدوات المطور", "Инструменты"),
+    l("Developer Tools", "أدوات المطور", "Инструменты"),
     l("Statistics", "الإحصائيات", "Статистика"),
-    l("User guide", "دليل الاستخدام", "Руководство"),
+    l("User Guide", "دليل الاستخدام", "Руководство"),
     l("Hub Explorer","مستكشف المنصة","Обзор Hub"),
     l("Logs","سجل الأحداث","Журнал"),
     l("Reports","التقارير","Отчёты"),
     l("Navigation","التنقل","Навигация"),
   ];
+  const toggleSidebarLabel = l("Toggle Sidebar", "طي أو توسيع الشريط", "Свернуть или развернуть панель");
   const icons = [
     FolderDown,
     Layers,
@@ -1111,27 +1096,27 @@ function App() {
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
   const [alphabetic, sortSidebar] = useState(localStorage.sidebarOrder === "alpha");
-  const sidebar = (keys: number[]) => alphabetic
-    ? keys.sort((a, b) => nav[a].localeCompare(nav[b], i.language))
-    : keys;
   const activity=l("Activity","النشاط","Активность");
+  const labelFor=(k:number)=>k===3?activity:nav[k];
+  const sidebar = (keys: number[]) => alphabetic
+    ? [...keys].sort((a, b) => labelFor(a).localeCompare(labelFor(b), i.language))
+    : keys;
   const sections=[t("مساحة العمل","Workspace"),"GitHub","Hugging Face",t("التفضيلات","Preferences")];
-  const defaultsNav=[[0,1,2,3],[6,9],[12],[5]];
-  const [layout,arrange]=useState(()=>{
-    try{const x=JSON.parse(localStorage.coderaNav);
-      if(x.order.length===4&&defaultsNav.every((g,i)=>[...x.order[i]].sort().join()===g.join())&&Array.isArray(x.hidden)&&Array.isArray(x.closed))
-        return x as {order:number[][];hidden:number[];closed:number[]};
-    }catch{}
-    return {order:defaultsNav,hidden:[] as number[],closed:[] as number[]}
-  });
+  const [layout,arrange]=useState<NavLayout>(()=>loadNavLayout(localStorage.coderaNav));
   useEffect(()=>{localStorage.coderaNav=JSON.stringify(layout)},[layout]);
   const toggleKey=(list:number[],id:number)=>list.includes(id)?list.filter(k=>k!==id):[...list,id];
   const subgroups=[[3,10,13,14],[6,7],[5,8,4,15]];
-  const subnav=subgroups.find(g=>g.includes(tab)),parent=subnav?.[0]??tab;
-  const labelFor=(k:number)=>k===3?activity:nav[k];
+  const subnav=subgroups.find(g=>g.includes(tab));
+  const activeNavKey=resolveActiveNavKey(tab,layout,subgroups);
+  const restoreDefaultNav=()=>{
+    arrange(defaultNavLayout());
+    sortSidebar(false);
+    localStorage.sidebarOrder="default";
+  };
   const sectionButton=(idx:number)=><button className="platform-heading" aria-expanded={!layout.closed.includes(idx)}
-    onClick={()=>arrange({...layout,closed:toggleKey(layout.closed,idx)})}>
-    {idx===2&&<span aria-hidden>🤗</span>}{idx===1&&<GitBranch size={15}/>}{sections[idx]}<span>{layout.closed.includes(idx)?"＋":"−"}</span></button>;
+    onClick={()=>arrange(prev=>({...prev,closed:toggleKey(prev.closed,idx)}))}>
+    {idx===0&&<PanelsTopLeft size={15} aria-hidden/>}{idx===1&&<GitBranch size={15} aria-hidden/>}{idx===2&&<span aria-hidden>🤗</span>}{idx===3&&<SlidersHorizontal size={15} aria-hidden/>}
+    <span>{sections[idx]}</span><span className="section-toggle" aria-hidden>{layout.closed.includes(idx)?"＋":"−"}</span></button>;
   const choice=(items:string[],selected:number,change:(n:number)=>void)=><div className="platforms">
     {items.map((n,k)=><button key={n} aria-pressed={k===selected} onClick={()=>change(k)}>{n}</button>)}</div>;
   const delivery=<div className="wrap controls">
@@ -1159,23 +1144,26 @@ function App() {
   const project = hit?.closest<HTMLElement>("[data-project]")?.dataset.project;
   const actions: Action[] = [];
   let heading = "";
-  if (hit?.closest("aside")) {
+  if (hit?.closest("aside") || hit?.closest(".tools .fold")) {
     heading = t("مساحة العمل", "Workspace");
     const order = (alpha: boolean) => {
-      if(!alpha)arrange({order:defaultsNav,closed:[],hidden:[]});
-      localStorage.sidebarOrder = alpha ? "alpha" : "default";
-      sortSidebar(alpha);
+      if (!alpha) restoreDefaultNav();
+      else {
+        localStorage.sidebarOrder = "alpha";
+        sortSidebar(true);
+      }
     };
     actions.push(
-      [PanelLeft, l("Toggle sidebar","طي أو توسيع الشريط","Боковая панель"), () => {
+      [PanelLeft, toggleSidebarLabel, () => {
         localStorage.fold = fold ? "0" : "1"; collapse(!fold);
       }],
-      [ArrowDownAZ, l("Sort alphabetically","ترتيب أبجدي","По алфавиту"), () => order(true), alphabetic],
-      [RotateCcw, l("Restore default order","استعادة الترتيب الافتراضي","Исходный порядок"), () => order(false), !alphabetic]
+      [ArrowDownAZ, l("Sort Alphabetically","ترتيب أبجدي","По алфавиту"), () => order(true), alphabetic],
+      [RotateCcw, l("Restore Default Order","استعادة الترتيب الافتراضي","Исходный порядок"), () => order(false), !alphabetic && isDefaultNavLayout(layout)]
     );
   } else if (project && (batches.includes(project) || focus === project)) {
     const jobs = queue.filter(j => j.batch === project);
-    heading = jobs[0]?.repo || rows.find(h => h.job.batch === project)?.job.repo || nav[1];
+    const refJob = jobs[0] || rows.find(h => h.job.batch === project)?.job;
+    heading = refJob ? platformOptionText(parseProjectIdentity(refJob.repo, refJob.hub), l) : nav[1];
     actions.push([FolderOpen, l("Open project tab","فتح تبويب المشروع","Открыть вкладку проекта"), () => showProject(project)]);
     if (jobs.length) actions.push([
       held.includes(project) ? Play : Pause,
@@ -1682,7 +1670,7 @@ function App() {
       plan?.releases.flatMap((r) => r.files.filter((a) => a.selected)) || [],
     [plan],
   );
-  const snapshot = plan?.releases.length === 1 && plan.releases[0].tag === "no-published-release";
+  const snapshot = plan?.releases.length === 1 && isSnapshotTag(plan.releases[0].tag);
   const sourceInfo = snapshot ? plan?.source_info : undefined;
   function selectionSize(selected: FileRow[]) {
     const known = selected.reduce((total, a) => total + a.size, 0);
@@ -1725,7 +1713,7 @@ function App() {
             className="flat"
             onClick={() => expand(expanded === r.tag ? "" : r.tag)}
           >
-            {r.tag} <ChevronDown size={14} />
+            {displayReleaseTag(r.tag, l)} <ChevronDown size={14} />
           </button>
         </div>
       ),
@@ -1823,12 +1811,48 @@ function App() {
       navigate(1);
     }
   }
-  const report = (h: Row) => (
+  const renderSummary = (h: Row) => {
+    const s = h.summary;
+    if (!s) return null;
+    return (
+      <div className="summary-grid" data-outcome={s.outcome}>
+        <div>
+          <small>{l("Started", "بدء التنزيل", "Начало")}</small>
+          <b>{new Date(s.startedAt * 1000).toLocaleString(lang)}</b>
+        </div>
+        <div>
+          <small>{l("Finished", "انتهاء التنزيل", "Окончание")}</small>
+          <b>{new Date(s.finishedAt * 1000).toLocaleString(lang)}</b>
+        </div>
+        <div>
+          <small>{l("Total duration", "المدة الإجمالية", "Общая длительность")}</small>
+          <b dir="ltr">{formatDurationMs(s.totalMs)}</b>
+        </div>
+        <div>
+          <small>{l("Active transfer", "زمن النقل النشط", "Активная передача")}</small>
+          <b dir="ltr">{formatDurationMs(s.transferMs)}</b>
+        </div>
+        <div>
+          <small>{l("Average speed", "متوسط السرعة", "Средняя скорость")}</small>
+          <b dir="ltr">
+            {s.importedOnly
+              ? l("Local import / reused", "استيراد أو إعادة استخدام محلية", "Локальный импорт")
+              : s.avgSpeedBps != null && s.avgSpeedBps > 0
+                ? formatRate(s.avgSpeedBps, lang)
+                : "—"}
+          </b>
+        </div>
+      </div>
+    );
+  };
+  const report = (h: Row) => {
+    const identity = parseProjectIdentity(h.job.repo, h.job.hub);
+    const displayTag = displayReleaseTag(h.job.r.tag, l);
+    return (
     <article key={h.job.id}>
       <div className="line">
-        <strong dir="ltr">
-          {h.job.repo} · {h.job.r.tag}
-        </strong>
+        <ProjectBadge identity={identity} l={l} />
+        <strong dir="ltr">{displayTag}</strong>
         <em>
           {t(
             (
@@ -1874,6 +1898,7 @@ function App() {
         </button>
       </div>
       <p dir="ltr">{h.result?.path || h.error || h.root}</p>
+      {renderSummary(h)}
       {h.result && (
         <details>
           <summary>
@@ -1887,9 +1912,10 @@ function App() {
           ))}
         </details>
       )}
-      <small>{new Date(h.time * 1000).toLocaleString()}</small>
+      {!h.summary && <small>{new Date(h.time * 1000).toLocaleString(lang)}</small>}
     </article>
-  );
+    );
+  };
   return (
     <div
       className={(dark ? "app dark" : "app") + (fold ? " folded" : "")}
@@ -1923,7 +1949,15 @@ function App() {
           ? l("Remove project", "إزالة المشروع", "Удалить проект")
           : l("Remove download", "إزالة التنزيل", "Удалить загрузку")}</h2>
         <div className="remove-context">
-          <strong><bdi>{target?.group ? target.job.repo : target?.job.name}</bdi></strong>
+          {target && (
+            <strong>
+              {target.group ? (
+                <ProjectBadge identity={parseProjectIdentity(target.job.repo, target.job.hub)} l={l} />
+              ) : (
+                <bdi>{target.job.name}</bdi>
+              )}
+            </strong>
+          )}
           {target?.group && <span>{l("Downloads", "التنزيلات", "Загрузки")} · {target.group.length}</span>}
           <bdi>{target && (target.group
             ? rows.find(h => h.job.batch === target.job.batch)?.root
@@ -1956,42 +1990,24 @@ function App() {
         dark={dark}
         toggle={() => set({ dark: !dark })}
       />
-      <div className="tools" onClick={(e) => e.stopPropagation()}>
-        <button
-          className="home-key"
-          title={l("Home", "الرئيسية", "Главная")}
-          onClick={() => navigate(-1)}
-        >
-          <House size={20} />
-        </button>
-        <button aria-expanded={menu} onClick={() => openMenu(!menu)}>
-          <Menu size={17} />
-          {l("Menu", "القائمة", "Меню")}
-        </button>
-        {menu && (
-          <div className="popup">
-            {nav.map((name, k) => (
-              <button key={k} onClick={() => navigate(k)}>
-                {name}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                openMenu(false);
-                info.current?.showModal();
-              }}
-            >
-              {l("Information", "معلومات", "О программе")}
-            </button>
-          </div>
-        )}
-      </div>
-      <aside>
-        <div className="workspace">
-          {sectionButton(0)}
+      <div className="toolbar">
+        <div className="tools" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="home-key"
+            title={l("Home", "الرئيسية", "Главная")}
+            aria-label={l("Home", "الرئيسية", "Главная")}
+            onClick={() => navigate(-1)}
+          >
+            <House size={20} />
+          </button>
+          <button aria-expanded={menu} onClick={() => openMenu(!menu)}>
+            <Menu size={17} />
+            {l("Menu", "القائمة", "Меню")}
+          </button>
           <button
             className="fold"
-            title={l("Toggle sidebar", "طي أو توسيع الشريط", "Боковая панель")}
+            title={toggleSidebarLabel}
+            aria-label={toggleSidebarLabel}
             aria-expanded={!fold}
             onClick={() => {
               localStorage.fold = fold ? "0" : "1";
@@ -1999,61 +2015,75 @@ function App() {
             }}
           >
             <svg
-              width="23"
-              height="23"
+              width="21"
+              height="21"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"
+              aria-hidden
             >
               <rect x="2" y="4" width="20" height="16" rx="3" />
               <path className="rail" d="M9 5V19" />
               <path className="arrow" d="M17 9L14 12L17 15" />
             </svg>
           </button>
+          {menu && (
+            <div className="popup">
+              {nav.map((name, k) => (
+                <button key={k} onClick={() => navigate(k)}>
+                  {name}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  openMenu(false);
+                  info.current?.showModal();
+                }}
+              >
+                {l("Information", "معلومات", "О программе")}
+              </button>
+            </div>
+          )}
         </div>
+        <ProgressTabsHost
+          batches={batches}
+          visibleTabs={visibleTabs}
+          queue={queue}
+          rows={rows}
+          focus={focus}
+          tab={tab}
+          paused={paused}
+          held={held}
+          finalizing={finalizing}
+          activeIds={active}
+          lang={lang}
+          l={l}
+          queueLabel={nav[1]}
+          newDownloadLabel={nav[0]}
+          getTransfers={transfers}
+          sampleHintForBatch={sampleHintForBatch}
+          onSelectQueue={() => navigate(1)}
+          onSelectBatch={(batch) => {
+            selectBatch(batch);
+            go(1);
+          }}
+          onAdd={add}
+        />
+      </div>
+      <aside>
         {layout.order.map((keys,idx)=><React.Fragment key={idx}>
-          {idx>0&&sectionButton(idx)}
+          {sectionButton(idx)}
           {(fold||!layout.closed.includes(idx))&&sidebar([...keys]).filter(k=>!layout.hidden.includes(k)).map(k=>{
-            const Icon=icons[k], label=labelFor(k);
-            return <button title={label} aria-label={label} data-nav={k} className={parent===k?"active":""}
+            const Icon=icons[k], label=labelFor(k), isActive=activeNavKey===k;
+            return <button title={label} aria-label={label} aria-current={isActive?"page":undefined} data-nav={k} className={isActive?"active":""}
               key={k} onClick={()=>navigate(k)}><Icon size={18}/>{label}{k===1&&<em>{batches.length}</em>}</button>
           })}
         </React.Fragment>)}
         <div className="grow" />
-
       </aside>
-      <div className="tabs">
-        <button className="queue-tab" aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
-          <Layers size={17} /> {nav[1]} <span className="tab-count">{batches.length}</span>
-        </button>
-        {visibleTabs.map(
-          (batch) => {
-            const jobs = queue.filter((j) => j.batch === batch),
-              j = jobs[0] || rows.find((h) => h.job.batch === batch)?.job;
-            return (
-              j && (
-                <button
-                  key={batch}
-                  data-project={batch}
-                  aria-pressed={focus === batch && tab === 1}
-                  onClick={() => {
-                    selectBatch(batch);
-                    go(1);
-                  }}
-                >
-                  {j.hub?<span aria-label="Hugging Face">🤗</span>:<GitBranch size={15}/>}<bdi>{j.hub?.repo||j.repo}</bdi> <span className="tab-count">{jobs.length}</span>
-                </button>
-              )
-            );
-          },
-        )}
-        <button className="add-project" title={nav[0]} onClick={add}>
-          <Plus size={18} />
-        </button>
-      </div>
       <main ref={mainPanel}>
         <motion.div
           key={tab}
@@ -2112,17 +2142,17 @@ function App() {
                 order[idx].splice(pos,1);order[idx].splice(pos+n,0,k);arrange({...layout,order});sortSidebar(false);localStorage.sidebarOrder="default"
               }}>{n<0?"↑":"↓"}</button>)}
             </div>)}</div>)}
-            <button onClick={()=>{arrange({order:defaultsNav,closed:[],hidden:[]});sortSidebar(false);localStorage.sidebarOrder="default"}}>{l("Restore defaults","استعادة الافتراضي","Сбросить")}</button>
+            <button onClick={restoreDefaultNav}>{l("Restore Defaults","استعادة الافتراضي","Сбросить")}</button>
           </section>}
           {tab===8&&<><HubAccounts l={l} account={account} select={changeAccount}/><h2>GitHub</h2><Accounts/></>}
           {([1,2,3,10,13,14].includes(tab)&&!(tab===1&&focus))&&choice([t("الكل","All"),"GitHub","Hugging Face"],scope,platform)}
           {tab===0&&choice([l("Automatic","تلقائي","Автоматически"),"GitHub","Hugging Face"],mode,k=>{source(k);review(undefined);++previewRevision.current;show(undefined);if(k&&repo&&isHub(repo)!==(k===2))input("")})}
           {(tab===0||tab===12)&&delivery}
-          {tab===13&&<section>{historyRows.filter(r=>matches(r.job)).map(r=><article key={r.job.id}><time>{new Date(r.time*1000).toLocaleString(i.language)}</time> · <bdi>{r.job.repo}</bdi> · {r.state}<p>{r.error}</p></article>)}</section>}
+          {tab===13&&<section>{historyRows.filter(r=>matches(r.job)).map(r=><article key={r.job.id}><time>{new Date(r.time*1000).toLocaleString(i.language)}</time> · <ProjectBadge identity={parseProjectIdentity(r.job.repo,r.job.hub)} l={l} compact/> · {r.state}<p>{r.error}</p></article>)}</section>}
           {tab===14&&<section>{[false,true].filter(h=>!scope||h===(scope===2)).map(h=>{
             const group=historyRows.filter(r=>!!r.job.hub===h),done=group.filter(r=>r.state==="done");
             return <article key={String(h)}><h2>{h?"Hugging Face":"GitHub"}</h2>
-              <p>{l("Completed","المكتملة","Завершено")} · {done.length}/{group.length} · {(done.reduce((s,r)=>s+(r.result?.bytes||0),0)/1048576).toFixed(2)} MiB</p>
+              <p>{l("Completed","المكتملة","Завершено")} · {done.length}/{group.length} · {bytes(done.reduce((s,r)=>s+(r.result?.bytes||0),0))}</p>
               <button onClick={()=>{platform(h?2:1);navigate(3)}}>{l("View and export","عرض وتصدير","Просмотр и экспорт")}</button></article>
           })}</section>}
           {tab === 9 && <Developer />}
@@ -2319,8 +2349,8 @@ function App() {
                             const docs = [
                               "Manifest.json",
                               "Checksums.sha256",
-                              "RELEASE-" + r.tag + ".md",
-                              ...(r.tag === "no-published-release"
+                              "RELEASE-" + displayReleaseTag(r.tag) + ".md",
+                              ...(isSnapshotTag(r.tag)
                                 ? []
                                 : ["Release-Page.url"]),
                               ...(c.html ? ["Release.html"] : []),
@@ -2524,14 +2554,14 @@ function App() {
                   {l("Start all", "بدء الكل", "Запустить все")}
                 </button>
               </div>
-              {focus && (
-                <h2>
-                  <bdi>
-                    {queue.find((j) => j.batch === focus)?.repo ||
-                      rows.find((h) => h.job.batch === focus)?.job.repo}
-                  </bdi>
-                </h2>
-              )}
+              {focus && (() => {
+                const focusJob = queue.find((j) => j.batch === focus) || rows.find((h) => h.job.batch === focus)?.job;
+                return focusJob ? (
+                  <h2>
+                    <ProjectBadge identity={parseProjectIdentity(focusJob.repo, focusJob.hub)} l={l} />
+                  </h2>
+                ) : null;
+              })()}
               {projectJobs.length > 1 && (
                 <button disabled={removing} onClick={() => ask(projectJobs[0], projectJobs[0].dir, projectJobs)}>
                   <Trash2 size={16} /> {l("Remove project", "إزالة المشروع", "Удалить проект")}
@@ -2560,14 +2590,16 @@ function App() {
                   )}
                 </label>
               )}
-              {overview()}
+              <QueueLiveHost render={() => overview()} />
               {!queue.length && <p>{t("الطابور فارغ", "Queue empty")}</p>}
               {queue
                 .filter((j) => focus?focus===j.batch:matches(j))
-                .map((j) => (
+                .map((j) => {
+                  const id = parseProjectIdentity(j.repo, j.hub);
+                  return (
                   <article key={j.id} data-project={j.batch}>
                     <div className="line">
-                      <span className="badge-source">{j.hub?"🤗 Hugging Face":"GitHub"}</span><strong>{j.name}</strong>
+                      <ProjectBadge identity={id} l={l} compact showName={false} /><strong><bdi>{j.name}</bdi></strong>
                       {j.hub&&!j.r.files.length&&<button onClick={()=>updateHub(j)}>{l("Review selection","مراجعة الاختيار","Проверить")}</button>}
                       {(j.scheduled||0)>clock&&<button onClick={()=>set({queue:queue.map(q=>q.batch===j.batch?{...q,scheduled:0}:q)})}>
                         {new Date(j.scheduled!).toLocaleString(i.language)} · {l("Start now","ابدأ الآن","Сейчас")}</button>}
@@ -2643,9 +2675,10 @@ function App() {
                     </div>
                     {(active.includes(j.id) ||
                       j.r.files.some((file) => samples.has(j.id + ":" + file.name))) &&
-                      meter(j)}
+                      <QueueLiveHost render={() => meter(j)} />}
                   </article>
-                ))}
+                  );
+                })}
               {rows
                 .filter(
                   (h) =>
@@ -2834,7 +2867,7 @@ async function start() {
           !Number.isSafeInteger(size) || size < 0 || (size && done > size))
         continue;
       samples.set(id + ":" + file, {
-        id, file, done, size, estimate: Number.isSafeInteger(estimate) ? estimate : undefined, state: "restored", rate: 0, wait: 0, at: 0,
+        id, file, done, size, estimate: Number.isSafeInteger(estimate) ? estimate : undefined, state: "restored", rate: 0, etaRate: 0, startedAt: 0, wait: 0, at: 0,
       });
     }
   }
