@@ -25,6 +25,12 @@ pub(crate) struct Spec {
     folder: String,
     #[serde(default)]
     import: bool,
+    #[serde(default, rename = "revisionRef")]
+    revision_ref: String,
+    #[serde(default, rename = "revisionMode")]
+    revision_mode: String,
+    #[serde(default, rename = "resolvedFolder")]
+    resolved_folder: String,
 }
 impl Spec {
     fn validate(&self) -> Result<()> {
@@ -270,6 +276,11 @@ pub async fn hub_api(
         }
         let spec: Spec = serde_json::from_value(q.clone())?;
         spec.validate()?;
+        if action == "plan_path" {
+            let db = database(app).ok();
+            let planned = storage::plan_destination(&s(&q, "dir"), &spec, db.as_ref())?;
+            return Ok(serde_json::to_value(planned)?);
+        }
         let key = token(app, &spec.account)?;
         let endpoint = format!("{}/{}", spec.kind, spec.repo);
         match action {
@@ -383,6 +394,93 @@ mod tests {
             s.url("a b/c")?.as_str(),
             "https://huggingface.co/datasets/org/demo/resolve/refs%2Fpr%2F3/a%20b/c"
         );
+        Ok(())
+    }
+    #[test]
+    fn revision_naming_collision_and_legacy_compat() -> Result<()> {
+        let base = new_dir(&std::env::temp_dir(), "hf-rev-plan")?;
+        let dir = base.to_str().unwrap();
+        let sha1 = "abcdef1234561111111111111111111111111111";
+        let sha2 = "abcdef1234562222222222222222222222222222";
+
+        // 1. Default full mode preserves legacy 40-char layout and allows hf CLI.
+        let spec_full: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1
+        }))?;
+        let p_full = storage::plan_destination(dir, &spec_full, None)?;
+        assert_eq!(p_full.folder, sha1);
+        assert!(!p_full.collision);
+        assert!(p_full.cli_allowed);
+
+        // 2. Short mode (12 chars) disables hf CLI.
+        let spec_short1: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "revisionMode": "short"
+        }))?;
+        let p1 = storage::plan_destination(dir, &spec_short1, None)?;
+        assert_eq!(p1.folder, &sha1[..12]);
+        assert!(!p1.cli_allowed);
+        // Simulate sha1 folder written with marker.
+        fs::create_dir_all(&p1.path)?;
+        storage::write_marker(Path::new(&p1.path), &spec_short1)?;
+        // Planning sha1 again reuses its own folder.
+        let p1_again = storage::plan_destination(dir, &spec_short1, None)?;
+        assert_eq!(p1_again.folder, &sha1[..12]);
+        assert!(!p1_again.collision);
+
+        // 3. Different SHA sharing the same 12-char prefix auto-extends instead of colliding.
+        let spec_short2: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha2, "revisionMode": "short"
+        }))?;
+        let p2 = storage::plan_destination(dir, &spec_short2, None)?;
+        assert_ne!(p2.folder, p1.folder);
+        assert_eq!(p2.folder, &sha2[..16]);
+        assert!(p2.collision);
+
+        // 4. Unidentified existing folder is NEVER adopted or merged.
+        let mystery = base.join("models").join("org").join("tiny").join(&sha2[..16]);
+        fs::create_dir_all(&mystery)?;
+        let p2_safe = storage::plan_destination(dir, &spec_short2, None)?;
+        assert_ne!(p2_safe.folder, &sha2[..16]);
+        assert_eq!(p2_safe.folder, &sha2[..20]);
+        assert!(p2_safe.collision);
+
+        // 5. Ref + short handles slashes, reserved Windows names, and avoids duplicating SHA.
+        assert_eq!(storage::sanitize_ref("feature/audio"), "feature_audio");
+        assert_eq!(storage::sanitize_ref("refs/pr/3"), "refs_pr_3");
+        assert_eq!(storage::sanitize_ref("CON"), "_CON");
+        assert_eq!(storage::sanitize_ref(sha1), "");
+        let spec_ref: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1,
+            "revisionMode": "ref_short", "revisionRef": "feature/audio"
+        }))?;
+        let p_ref = storage::plan_destination(dir, &spec_ref, None)?;
+        assert_eq!(p_ref.folder, format!("feature_audio-{}", &sha1[..12]));
+        assert!(!p_ref.cli_allowed);
+
+        // 6. Changing default mode does not alter an already-pinned job's resolvedFolder.
+        let pinned_job: Job = serde_json::from_value(json!({
+            "id": "job1", "batch": "b1", "dir": dir, "repo": "hf/models/org/tiny",
+            "home": "", "branch": "feature/audio", "name": "org/tiny",
+            "engine": "none", "speed": 0, "parallel": 1, "docs": false, "links": false, "ar": false,
+            "r": { "tag": sha1, "date": "", "pre": false, "latest": true, "body": "", "files": [] },
+            "hub": {
+                "kind": "models", "repo": "org/tiny", "revision": sha1,
+                "revisionMode": "ref_short", "revisionRef": "feature/audio",
+                "resolvedFolder": p_ref.folder
+            }
+        }))?;
+        let resolved_root = storage::root(&pinned_job, pinned_job.hub.as_ref().unwrap(), false)?;
+        assert_eq!(resolved_root, PathBuf::from(&p_ref.path));
+
+        // 7. Legacy 40-char folder without marker is recognized and preserved.
+        let legacy_path = base.join("models").join("org").join("tiny").join(sha1);
+        fs::create_dir_all(&legacy_path)?;
+        assert_eq!(
+            storage::identify_existing_revision(&legacy_path, None, "models", "org/tiny")?,
+            Some(sha1.to_string())
+        );
+
+        fs::remove_dir_all(base)?;
         Ok(())
     }
     #[test]

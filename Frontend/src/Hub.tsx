@@ -3,11 +3,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Search, Star, FolderOpen, Download, ChevronRight, ShieldCheck } from "lucide-react";
 import type { Job, Config } from "./main";
+import { formatBytes } from "./format";
 import "./Platforms.css";
 
 type L = (en: string, ar: string, ru: string) => string;
 const types = ["models", "datasets", "spaces"] as const;
 type Kind = (typeof types)[number];
+export type RevisionMode = "full" | "short" | "ref_short";
+type PlannedPath = {
+  path: string;
+  folder: string;
+  collision: boolean;
+  cliAllowed: boolean;
+  cliReason?: string | null;
+};
 export type HubSpec = {
   repo: string;
   kind: Kind;
@@ -18,16 +27,16 @@ export type HubSpec = {
   import: boolean;
   include?: string;
   exclude?: string;
+  revisionRef?: string;
+  revisionMode?: RevisionMode;
+  resolvedFolder?: string;
 };
 type FileInfo = { name: string; digest: string; size: number; safe: boolean };
 type Preview = { revision: string; files: FileInfo[]; free: number; license?: unknown; gated?: boolean | string };
 type Hit = { id: string; likes: number; downloads: number };
 type Bookmark = { spec: HubSpec; pin: string; latest?: string; error?: boolean };
 const call = <T,>(action: string, request: object = {}) => invoke<T>("hub_api", { action, request });
-const bytes = (n: number) => {
-  const k = Math.max(0, Math.min(4, Math.floor(Math.log(n || 1) / Math.log(1024))));
-  return (n / 1024 ** k).toFixed(k ? 2 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][k];
-};
+const bytes = (n: number) => formatBytes(n, document.documentElement.lang || "en");
 function home(kind: Kind, repo: string) {
   return "https://huggingface.co/" + (kind === "models" ? "" : kind + "/") + repo;
 }
@@ -266,6 +275,13 @@ export function Hub({
     [cli, useCli] = useState(false),
     [zip, compress] = useState(localStorage.hubZip === "1"),
     [importing, inspect] = useState(false);
+  const [revisionMode, setRevisionMode] = useState<RevisionMode>(() => {
+    const saved = localStorage.hubRevisionMode;
+    return saved === "short" || saved === "ref_short" ? saved : "full";
+  });
+  const [analyzedRef, setAnalyzedRef] = useState("");
+  const [plannedPath, setPlannedPath] = useState<PlannedPath | null>(null);
+  const [planError, setPlanError] = useState("");
   const [picked, pick] = useState(new Set<string>()),
     [path, enter] = useState(""),
     [limit, more] = useState(80);
@@ -305,16 +321,64 @@ export function Hub({
     minimum("");
     maximum("");
     rename(previous?.hub?.folder || "");
+    if (previous?.hub?.revisionMode) setRevisionMode(previous.hub.revisionMode);
+    setAnalyzedRef("");
+    setPlannedPath(null);
+    setPlanError("");
     inspect(false);
     useCli(false);
     tab(0);
   }, [url, previous, account]);
   useEffect(() => {
     show(undefined);
+    setPlannedPath(null);
+    setPlanError("");
     generation.current++;
     wait(false);
     read("");
   }, [revision, dir]);
+  useEffect(() => {
+    if (!data || !dir) {
+      setPlannedPath(null);
+      setPlanError("");
+      return;
+    }
+    let cancelled = false;
+    setPlanError("");
+    try {
+      const p = parse(url, kind);
+      void call<PlannedPath>("plan_path", {
+        repo: p.repo,
+        kind: p.kind,
+        account,
+        revision: data.revision,
+        revisionRef: analyzedRef || revision,
+        revisionMode,
+        cli: false,
+        folder,
+        import: importing,
+        dir,
+      })
+        .then((res) => {
+          if (!cancelled) {
+            setPlannedPath(res);
+            if (!res.cliAllowed) useCli(false);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setPlannedPath(null);
+            setPlanError(String(err));
+          }
+        });
+    } catch (err) {
+      setPlannedPath(null);
+      setPlanError(String(err));
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [data, dir, folder, revisionMode, importing, analyzedRef, url, kind, account]);
   useEffect(() => {
     localStorage.setItem("codera.hub.watch", JSON.stringify(bookmarks));
   }, [bookmarks]);
@@ -362,7 +426,18 @@ export function Hub({
   }
   function spec(): HubSpec {
     const p = parse(url, kind);
-    return { repo: p.repo, kind: p.kind, account, revision, cli, folder, import: importing };
+    return {
+      repo: p.repo,
+      kind: p.kind,
+      account,
+      revision,
+      cli,
+      folder,
+      import: importing,
+      revisionRef: analyzedRef || revision,
+      revisionMode,
+      resolvedFolder: plannedPath?.folder || "",
+    };
   }
   function route(v: string) {
     clear();
@@ -385,8 +460,10 @@ export function Hub({
   function preview() {
     perform(async () => {
       const h = spec(),
+        reqRef = revision,
         next = await call<Preview>("preview", { ...h, dir });
       return () => {
+        setAnalyzedRef(reqRef);
         show(next);
         enter("");
         more(80);
@@ -447,6 +524,8 @@ export function Hub({
     !config.speed &&
     !folder &&
     !importing &&
+    revisionMode === "full" &&
+    (!plannedPath || plannedPath.cliAllowed) &&
     url.replace(/^https:\/\/huggingface\.co\/(datasets\/|spaces\/)?/, "").includes("/");
   const reset = () => {
     filter("");
@@ -459,14 +538,21 @@ export function Hub({
     more(80);
   };
   function start() {
-    if (!data) return;
+    if (!data || (!importing && !plannedPath)) return;
     const j = makeJob(
       config,
-      { ...spec(), revision: data.revision, cli: cli && validCli },
+      {
+        ...spec(),
+        revision: data.revision,
+        revisionRef: analyzedRef || revision,
+        revisionMode,
+        resolvedFolder: importing ? "" : plannedPath?.folder || "",
+        cli: cli && validCli && !!plannedPath?.cliAllowed,
+      },
       selected,
       zip && !importing,
     );
-    j.branch = revision;
+    j.branch = analyzedRef || revision;
     if (submit(j)) show(undefined);
   }
   return (
@@ -841,12 +927,69 @@ export function Hub({
                 )}
               </div>
               {!importing && (
-                <input
-                  dir="ltr"
-                  placeholder={kind + "/" + spec().repo}
-                  value={folder}
-                  onChange={(e) => rename(e.target.value)}
-                />
+                <>
+                  <div className="hub-line">
+                    <label className="grow">
+                      {l("Revision folder naming", "تسمية مجلد المراجعة", "Имя папки ревизии")}
+                      <select
+                        aria-label={l("Revision folder naming", "تسمية مجلد المراجعة", "Имя папки ревизии")}
+                        value={revisionMode}
+                        onChange={(e) => {
+                          const mode = e.target.value as RevisionMode;
+                          setRevisionMode(mode);
+                          localStorage.hubRevisionMode = mode;
+                        }}
+                      >
+                        <option value="full">
+                          {l("Full commit ID (default · compatible)", "معرّف الالتزام الكامل (افتراضي متوافق)", "Полный ID коммита (по умолчанию)")}
+                        </option>
+                        <option value="short">
+                          {l("Short commit ID (12 characters)", "معرّف مختصر (12 خانة)", "Короткий ID коммита (12 символов)")}
+                        </option>
+                        <option value="ref_short">
+                          {l("Branch/tag + short commit ID", "اسم الفرع أو الوسم + معرّف مختصر", "Ветка/тег + короткий ID")}
+                        </option>
+                      </select>
+                    </label>
+                    <input
+                      dir="ltr"
+                      aria-label={l("Custom subfolder", "مجلد فرعي مخصص", "Пользовательская подпапка")}
+                      placeholder={kind + "/" + spec().repo}
+                      value={folder}
+                      onChange={(e) => rename(e.target.value)}
+                    />
+                  </div>
+                  <div className="hub-path-preview">
+                    <small>
+                      {l("Final destination path", "المسار النهائي للحفظ", "Итоговый путь сохранения")}
+                    </small>
+                    {plannedPath ? (
+                      <code dir="ltr">{plannedPath.path}</code>
+                    ) : planError ? (
+                      <span role="alert">{planError}</span>
+                    ) : (
+                      <small>{l("Calculating path…", "جارٍ حساب المسار…", "Расчёт пути…")}</small>
+                    )}
+                    {plannedPath?.collision && (
+                      <small role="status">
+                        {l(
+                          "Short name collision detected — extended automatically to keep revisions separate.",
+                          "تم رصد تصادم في الاسم المختصر، وجرى تمديده تلقائيًا لفصل المراجعات.",
+                          "Обнаружено совпадение имени — оно автоматически расширено.",
+                        )}
+                      </small>
+                    )}
+                    {!validCli && (
+                      <small>
+                        {l(
+                          "hf CLI requires the default folder, full commit ID, and unlimited speed.",
+                          "يتطلب hf CLI المجلد الافتراضي ومعرّف الالتزام الكامل وسرعة غير مقيدة.",
+                          "Для hf CLI нужны папка по умолчанию, полный ID коммита и безлимитная скорость.",
+                        )}
+                      </small>
+                    )}
+                  </div>
+                </>
               )}
               {outside > 0 && (
                 <p role="alert">
@@ -875,7 +1018,14 @@ export function Hub({
                 </span>
                 <button
                   className="primary"
-                  disabled={!!outside || !validTime || !selected.length || !!over || busy}
+                  disabled={
+                    !!outside ||
+                    !validTime ||
+                    !selected.length ||
+                    !!over ||
+                    busy ||
+                    (!importing && (!plannedPath || !!planError))
+                  }
                   onClick={start}
                 >
                   {importing ? <ShieldCheck size={17} /> : <Download size={17} />}
