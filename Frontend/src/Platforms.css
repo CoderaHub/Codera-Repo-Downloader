@@ -32,7 +32,23 @@
   color: var(--accent);
 }
 .app.folded aside .platform-heading {
+  flex: 0 0 auto;
+  min-height: 36px;
+  justify-content: center;
+  padding-inline: 0;
+  gap: 0;
+  border-radius: 9px;
+}
+.app.folded aside .platform-heading[aria-expanded="true"] {
+  background: var(--soft);
+}
+.app.folded aside .platform-heading .section-label,
+.app.folded aside .platform-heading .section-toggle {
   display: none;
+}
+.app.folded aside .platform-heading .section-emoji {
+  font-size: 16px;
+  line-height: 1;
 }
 .app aside [data-nav] {
   min-height: 41px;

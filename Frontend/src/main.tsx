@@ -1091,7 +1091,7 @@ function App() {
     Terminal,
     ChartNoAxesCombined,
     BookOpen,
-    Database, Terminal, ChartNoAxesCombined, Menu,
+    Globe, Terminal, ChartNoAxesCombined, Menu,
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
@@ -1113,10 +1113,10 @@ function App() {
     sortSidebar(false);
     localStorage.sidebarOrder="default";
   };
-  const sectionButton=(idx:number)=><button className="platform-heading" aria-expanded={!layout.closed.includes(idx)}
+  const sectionButton=(idx:number)=><button className="platform-heading" title={fold?sections[idx]:undefined} aria-label={sections[idx]} aria-expanded={!layout.closed.includes(idx)}
     onClick={()=>arrange(prev=>({...prev,closed:toggleKey(prev.closed,idx)}))}>
-    {idx===0&&<PanelsTopLeft size={15} aria-hidden/>}{idx===1&&<GitBranch size={15} aria-hidden/>}{idx===2&&<span aria-hidden>🤗</span>}{idx===3&&<SlidersHorizontal size={15} aria-hidden/>}
-    <span>{sections[idx]}</span><span className="section-toggle" aria-hidden>{layout.closed.includes(idx)?"＋":"−"}</span></button>;
+    {idx===0&&<PanelsTopLeft size={15} aria-hidden/>}{idx===1&&<GitBranch size={15} aria-hidden/>}{idx===2&&<span className="section-emoji" aria-hidden>🤗</span>}{idx===3&&<SlidersHorizontal size={15} aria-hidden/>}
+    <span className="section-label">{sections[idx]}</span><span className="section-toggle" aria-hidden>{layout.closed.includes(idx)?"＋":"−"}</span></button>;
   const choice=(items:string[],selected:number,change:(n:number)=>void)=><div className="platforms">
     {items.map((n,k)=><button key={n} aria-pressed={k===selected} onClick={()=>change(k)}>{n}</button>)}</div>;
   const delivery=<div className="wrap controls">
@@ -2076,7 +2076,7 @@ function App() {
       <aside>
         {layout.order.map((keys,idx)=><React.Fragment key={idx}>
           {sectionButton(idx)}
-          {(fold||!layout.closed.includes(idx))&&sidebar([...keys]).filter(k=>!layout.hidden.includes(k)).map(k=>{
+          {!layout.closed.includes(idx)&&sidebar([...keys]).filter(k=>!layout.hidden.includes(k)).map(k=>{
             const Icon=icons[k], label=labelFor(k), isActive=activeNavKey===k;
             return <button title={label} aria-label={label} aria-current={isActive?"page":undefined} data-nav={k} className={isActive?"active":""}
               key={k} onClick={()=>navigate(k)}><Icon size={18}/>{label}{k===1&&<em>{batches.length}</em>}</button>
