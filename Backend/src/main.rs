@@ -1077,7 +1077,15 @@ mod maintenance;
 mod repository;
 mod watch;
 mod webview;
+#[cfg(feature = "portable")]
+mod portable;
 fn main() {
+    #[cfg(feature = "portable")]
+    match portable::prepare() {
+        Ok(path) => std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", path),
+        Err(e) => webview::startup_error(format!("{e:#}")),
+    }
+    #[cfg(not(feature = "portable"))]
     webview::configure();
     if smoke_mode() {
         std::thread::spawn(|| {

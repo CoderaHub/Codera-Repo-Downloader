@@ -95,11 +95,18 @@ try{
  cargo @testArgs
  if($LASTEXITCODE){throw 'Tests failed'}
  }else{
- cargo build --offline --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+ $payload="$work\runtime.bin"
+ & "$PSScriptRoot\Pack-Runtime.ps1" -Runtime "$root\webview2" -Payload $payload -Manifest "$work\src-tauri\src\runtime.json"
+ cargo build --release --offline --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol,portable
  if($LASTEXITCODE){throw 'Native build failed'}
  $title=$release.Executable
  if($title -ne [IO.Path]::GetFileName($title)){throw 'Invalid name'}
- Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\debug\github-release-archivist.exe" -Destination "$root\$title"
+ $candidate=Join-Path $work $title
+ Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR\release\github-release-archivist.exe" -Destination $candidate
+ $to=[IO.File]::Open($candidate,[IO.FileMode]::Append)
+ try{$from=[IO.File]::OpenRead($payload);try{$from.CopyTo($to)}finally{$from.Dispose()}}finally{$to.Dispose()}
+ & "$PSScriptRoot\Test-Portable.ps1" -AppRoot $work
+ Copy-Item -LiteralPath $candidate -Destination "$root\$title" -Force
  & "$PSScriptRoot\Write-Checksum.ps1" -Path "$root\$title"
  }
  }

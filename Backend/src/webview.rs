@@ -49,7 +49,7 @@ pub fn configure() {
 }
 
 pub fn startup_error(error: impl std::fmt::Display) -> ! {
-    let text=format!("GitHub Release Archivist could not start.\nKeep the complete webview2 folder next to the executable on a local drive, or install Microsoft WebView2 Runtime.\n\nتعذر التشغيل. تأكد من وجود مجلد webview2 كاملًا بجوار البرنامج على قرص محلي.\n\nНе удалось запустить приложение. Проверьте папку webview2 рядом с программой.\n\n{error}");
+    let text=format!("GitHub Release Archivist could not start. Check disk space and access to local app data.\nتعذر التشغيل. تحقق من مساحة القرص وصلاحيات مجلد بيانات التطبيق.\nНе удалось запустить приложение. Проверьте место на диске и права доступа.\n\n{error}");
     eprintln!("{text}");
     if env::args_os().len() == 1 {
         #[link(name = "user32")]
