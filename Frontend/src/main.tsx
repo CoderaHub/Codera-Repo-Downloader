@@ -683,6 +683,14 @@ function App() {
     });
   }
   const unknownSize = l("Size not provided", "الحجم غير معلن", "Размер не указан");
+  function largestGroup(summary: SourceInfo) {
+    const percent = summary.bytes > 0 ? (100 * summary.largest_bytes / summary.bytes).toFixed(1) : null;
+    return <span>
+      <bdi dir="ltr">{summary.largest === "/" ? "/" : summary.largest + "/"}</bdi> ·{" "}
+      {summary.largest_files} {l("files", "ملفًا", "файлов")} ·{" "}
+      <bdi dir="ltr">{bytes(summary.largest_bytes)}{percent !== null && " (" + percent + "%)"}</bdi>
+    </span>;
+  }
   const estimatedSize = l("Estimated ZIP size · actual size may vary", "حجم ZIP تقديري وقد يختلف الحجم الفعلي", "Оценка размера ZIP · итог может отличаться");
   const approx = (n: ReturnType<typeof summarize>) => n.estimated ? "≈ " : "";
   function percentText(n: ReturnType<typeof summarize>) {
@@ -797,6 +805,10 @@ function App() {
           </span>
         </div>
         <div className="transfer-detail">
+          {j.source_info && <span>
+            {l("Full snapshot", "لقطة كاملة", "Полный снимок")} · {j.source_info.files} {l("files", "ملفًا", "файлов")} ·{" "}
+            {largestGroup(j.source_info)}
+          </span>}
           {n.estimated && <span>{estimatedSize}</span>}
           {n.remaining !== null && <span>{l("Remaining","المتبقي","Осталось")} <bdi>{approx(n)}{bytes(n.remaining)}</bdi></span>}
           {paused && <bdi>{percentText(n)}</bdi>}
@@ -2177,8 +2189,8 @@ function App() {
                       )}</span>
                       {sourceInfo ? <>
                         <div>
-                          <span>{l("Tracked files", "ملفات المستودع", "Файлы")} · <bdi>{sourceInfo.files} / {bytes(sourceInfo.bytes)}</bdi></span>
-                          <span>{l("Largest group", "أكبر مجموعة", "Крупнейшая группа")} · <bdi dir="ltr">{sourceInfo.largest === "/" ? "/" : sourceInfo.largest + "/"}</bdi> · <bdi>{sourceInfo.largest_files} / {bytes(sourceInfo.largest_bytes)}</bdi></span>
+                          <span>{l("Tracked files", "ملفات المستودع", "Файлы")} · {sourceInfo.files} · <bdi>{bytes(sourceInfo.bytes)}</bdi></span>
+                          {largestGroup(sourceInfo)}
                           <strong>{l("Estimated download", "التنزيل المتوقع", "Оценка загрузки")} · <bdi>≈ {bytes(sourceInfo.estimated)}</bdi></strong>
                         </div>
                         <small>{estimatedSize}</small>
