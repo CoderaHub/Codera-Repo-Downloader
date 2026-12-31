@@ -1344,7 +1344,9 @@ mod validation {
         let plan = inspect("octocat/Hello-World", dir.to_str().unwrap()).await?;
         let r = plan.releases.first().context("Missing result")?;
         let a = r.files.iter().find(|a| a.source).context("Missing ZIP")?;
-        let resp = client()?.get(&a.url).send().await?.error_for_status()?;
+        // Use the same API-origin credential boundary as the downloader.
+        let req = accounts::get(&client()?, &a.url).await?;
+        let resp = accounts::send(req).await?.error_for_status()?;
         let bytes = resp.bytes().await?;
         ensure!(bytes.len() < 5_000_000, "Unexpected size");
         let path = dir.join(format!("{}.zip", uuid::Uuid::new_v4()));
