@@ -33,6 +33,16 @@ function Check-File($path, $file) {
 }
 try {
     $q = $env:ARCHIVIST_HUB | ConvertFrom-Json
+    Remove-Item Env:ARCHIVIST_HUB
+    if ($q.token) {
+        if ($q.token -cnotmatch '^hf_[A-Za-z0-9]+$') { throw 'Invalid access token format' }
+        $env:HF_TOKEN = $q.token
+    }
+    $headers = @{}
+    if ($env:HF_TOKEN) {
+        if ($env:HF_TOKEN -match '[\r\n]') { throw 'Invalid access token' }
+        $headers.Authorization = "Bearer $env:HF_TOKEN"
+    }
     if ($q.url.Trim().TrimEnd('/') -cnotmatch '^https://huggingface\.co/(?:(datasets|spaces)/)?([\w.-]+)/([\w.-]+)(?:/tree/([\w.-]+))?$') { throw 'Expected a Hugging Face repository URL' }
     $kind = $Matches[1]
     $owner = $Matches[2]
@@ -45,7 +55,7 @@ try {
     $repo = "$owner/$name"
     $prefix = if ($kind -eq 'models') { '' } else { "$kind/" }
     $hub = 'https://huggingface.co'
-    $info = Invoke-RestMethod "$hub/api/$kind/$repo/revision/$($branch)?blobs=true" -TimeoutSec 60
+    $info = Invoke-RestMethod -Headers $headers "$hub/api/$kind/$repo/revision/$($branch)?blobs=true" -TimeoutSec 60
     $sha = $info.sha
     if ($sha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid revision' }
     $files = @($info.siblings | Where-Object {
@@ -78,8 +88,11 @@ try {
     $stage = Join-Path $root '.archivist'
     Ensure-Directory $stage
     $curl = "$env:SystemRoot\System32\curl.exe"
+    $done = 0L
     $index = 0
     foreach ($f in $files) {
+        [Console]::WriteLine("@$done")
+        $done += $f.size
         $index++
         $rel = $f.rfilename
         [Console]::WriteLine("[$index/$($files.Count)] $rel")
@@ -95,6 +108,8 @@ try {
         if ($q.cli) {
             $tmp = Join-Path $stage 'cli'
             Ensure-Directory $tmp
+            $incomplete = Join-Path $tmp ('.cache\huggingface\download\' + $rel)
+            [Console]::WriteLine("#$($done-$f.size)|$incomplete")
             & $hf.Source download $repo --repo-type ($kind.TrimEnd('s')) --revision $sha --local-dir $tmp --include $rel > $null
             if ($LASTEXITCODE) { throw "hf failed ($LASTEXITCODE)" }
             $partial = [IO.Path]::Combine($tmp,$rel)
@@ -105,15 +120,25 @@ try {
             $encoded = ($parts | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
             if ([IO.File]::Exists($partial)) { Check-Link $partial }
             if (![IO.File]::Exists($partial) -or (Get-Item -LiteralPath $partial).Length -lt $f.size) {
-                & $curl -q --fail --silent --location --proto '=https' --connect-timeout 30 --retry 2 --continue-at - --output $partial "$hub/$prefix$repo/resolve/$sha/$encoded"
+                [Console]::WriteLine("#$($done-$f.size)|$partial")
+                $options = @('-q','--fail','--silent','--location','--proto','=https','--connect-timeout','30','--retry','2','--continue-at','-','--output',$partial,"$hub/$prefix$repo/resolve/$sha/$encoded")
+                if ($headers.Authorization) {
+                    # curl 8.3+ expands the private environment value internally.
+                    & $curl @options --variable '%HF_TOKEN' --expand-header 'Authorization: Bearer {{HF_TOKEN}}'
+                } else {
+                    & $curl @options
+                }
                 if ($LASTEXITCODE) { throw "curl failed ($LASTEXITCODE): $rel" }
             }
         }
         Check-File $partial $f
         [IO.File]::Move($partial,$dst)
     }
+    [Console]::WriteLine("@$done")
     [Console]::WriteLine("OK $root")
 } catch {
-    [Console]::WriteLine("Error: $($_.Exception.Message)")
+    $message = $_.Exception.Message
+    if ($env:HF_TOKEN) { $message = $message.Replace($env:HF_TOKEN,'***') }
+    [Console]::WriteLine("Error: $message")
     exit 1
 }
