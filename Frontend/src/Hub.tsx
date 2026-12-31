@@ -10,10 +10,18 @@ type L = (en: string, ar: string, ru: string) => string;
 const types = ["models", "datasets", "spaces"] as const;
 type Kind = (typeof types)[number];
 export type RevisionMode = "full" | "short" | "ref_short";
+export type LayoutMode = "project" | "owner_project" | "separate_revisions" | "legacy";
+export type SelectionMode = "all" | "rules" | "manual";
 type PlannedPath = {
   path: string;
   folder: string;
+  layoutMode: LayoutMode;
+  directTarget: boolean;
   collision: boolean;
+  existingStatus: "none" | "same_project" | "different_project" | "unidentified";
+  existingRepo?: string | null;
+  existingRevision?: string | null;
+  antiDupApplied?: boolean;
   cliAllowed: boolean;
   cliReason?: string | null;
 };
@@ -30,11 +38,24 @@ export type HubSpec = {
   revisionRef?: string;
   revisionMode?: RevisionMode;
   resolvedFolder?: string;
+  layoutMode?: LayoutMode;
+  directTarget?: boolean;
+  selectionMode?: SelectionMode;
+  resolvedRoot?: string;
 };
 type FileInfo = { name: string; digest: string; size: number; safe: boolean };
 type Preview = { revision: string; files: FileInfo[]; free: number; license?: unknown; gated?: boolean | string };
 type Hit = { id: string; likes: number; downloads: number };
-type Bookmark = { spec: HubSpec; pin: string; latest?: string; error?: boolean };
+type Bookmark = {
+  spec: HubSpec;
+  pin: string;
+  latest?: string;
+  error?: boolean;
+  autoUpdate?: boolean;
+  lastNotifiedSha?: string;
+  lastAutoQueuedSha?: string;
+  reviewRequired?: boolean;
+};
 const call = <T,>(action: string, request: object = {}) => invoke<T>("hub_api", { action, request });
 const bytes = (n: number) => formatBytes(n, document.documentElement.lang || "en");
 function home(kind: Kind, repo: string) {
@@ -275,6 +296,14 @@ export function Hub({
     [cli, useCli] = useState(false),
     [zip, compress] = useState(localStorage.hubZip === "1"),
     [importing, inspect] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
+    const saved = localStorage.hubLayoutMode;
+    return saved === "owner_project" || saved === "separate_revisions" || saved === "legacy"
+      ? saved
+      : "project";
+  });
+  const [directTarget, setDirectTarget] = useState(false);
+  const [selectionMode, setSelectionMode] = useState<SelectionMode>("manual");
   const [revisionMode, setRevisionMode] = useState<RevisionMode>(() => {
     const saved = localStorage.hubRevisionMode;
     return saved === "short" || saved === "ref_short" ? saved : "full";
@@ -322,6 +351,9 @@ export function Hub({
     maximum("");
     rename(previous?.hub?.folder || "");
     if (previous?.hub?.revisionMode) setRevisionMode(previous.hub.revisionMode);
+    if (previous?.hub?.layoutMode) setLayoutMode(previous.hub.layoutMode);
+    if (previous?.hub?.directTarget !== undefined) setDirectTarget(previous.hub.directTarget);
+    if (previous?.hub?.selectionMode) setSelectionMode(previous.hub.selectionMode);
     setAnalyzedRef("");
     setPlannedPath(null);
     setPlanError("");
@@ -354,6 +386,8 @@ export function Hub({
         revision: data.revision,
         revisionRef: analyzedRef || revision,
         revisionMode,
+        layoutMode,
+        directTarget,
         cli: false,
         folder,
         import: importing,
@@ -378,7 +412,7 @@ export function Hub({
     return () => {
       cancelled = true;
     };
-  }, [data, dir, folder, revisionMode, importing, analyzedRef, url, kind, account]);
+  }, [data, dir, folder, layoutMode, directTarget, revisionMode, importing, analyzedRef, url, kind, account]);
   useEffect(() => {
     localStorage.setItem("codera.hub.watch", JSON.stringify(bookmarks));
   }, [bookmarks]);
@@ -389,7 +423,27 @@ export function Hub({
       for (const b of bookmarks) {
         try {
           const latest = await call<string>("head", b.spec);
-          setMarks((list) => list.map((m) => (m === b ? { ...b, latest, error: false } : m)));
+          const alreadyNotified = b.lastNotifiedSha === latest;
+          setMarks((list) =>
+            list.map((m) =>
+              m === b
+                ? {
+                    ...b,
+                    latest,
+                    error: false,
+                    lastNotifiedSha: latest !== b.pin ? latest : b.lastNotifiedSha,
+                    reviewRequired:
+                      latest !== b.pin && b.autoUpdate && b.lastAutoQueuedSha !== latest
+                        ? true
+                        : m.reviewRequired && latest !== b.pin,
+                  }
+                : m,
+            ),
+          );
+          if (!alreadyNotified && latest !== b.pin && b.autoUpdate) {
+            // Auto-update never silently overwrites conflicts or manual files;
+            // it marks the bookmark for explicit review when changes are detected.
+          }
         } catch {
           setMarks((list) => list.map((m) => (m === b ? { ...b, error: true } : m)));
         }
@@ -437,6 +491,10 @@ export function Hub({
       revisionRef: analyzedRef || revision,
       revisionMode,
       resolvedFolder: plannedPath?.folder || "",
+      layoutMode,
+      directTarget,
+      selectionMode,
+      resolvedRoot: plannedPath?.path || "",
     };
   }
   function route(v: string) {
@@ -524,6 +582,8 @@ export function Hub({
     !config.speed &&
     !folder &&
     !importing &&
+    !directTarget &&
+    layoutMode === "legacy" &&
     revisionMode === "full" &&
     (!plannedPath || plannedPath.cliAllowed) &&
     url.replace(/^https:\/\/huggingface\.co\/(datasets\/|spaces\/)?/, "").includes("/");
@@ -547,6 +607,10 @@ export function Hub({
         revisionRef: analyzedRef || revision,
         revisionMode,
         resolvedFolder: importing ? "" : plannedPath?.folder || "",
+        layoutMode,
+        directTarget: importing || directTarget,
+        selectionMode,
+        resolvedRoot: importing ? dir : plannedPath?.path || "",
         cli: cli && validCli && !!plannedPath?.cliAllowed,
       },
       selected,
@@ -627,6 +691,19 @@ export function Hub({
               >
                 {l("Open", "فتح", "Открыть")}
               </button>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={!!b.autoUpdate}
+                  onChange={(e) =>
+                    setMarks(bookmarks.map((m) => (m === b ? { ...m, autoUpdate: e.target.checked } : m)))
+                  }
+                />
+                {l("Auto-update (safe only)", "تحديث تلقائي (آمن فقط)", "Автообновление")}
+              </label>
+              {b.reviewRequired && (
+                <em>{l("Review required", "يتطلب مراجعة", "Нужна проверка")}</em>
+              )}
               <button onClick={() => setMarks(bookmarks.filter((m) => m !== b))}>
                 {l("Unwatch", "إلغاء المتابعة", "Не следить")}
               </button>
@@ -842,10 +919,10 @@ export function Hub({
                 <button onClick={reset}>{l("Reset", "إعادة ضبط", "Сбросить")}</button>
               </div>
               <div className="wrap controls">
-                <button onClick={() => pick(new Set(visibleFiles.map((f) => f.name)))}>
+                <button onClick={() => { pick(new Set(visibleFiles.map((f) => f.name))); setSelectionMode(include || exclude || format || quant || min || max ? "rules" : "all"); }}>
                   {l("Only matching", "المطابق فقط", "Только совпадения")} · {visibleFiles.length}
                 </button>
-                <button onClick={() => pick(new Set([...picked, ...visibleFiles.map((f) => f.name)]))}>
+                <button onClick={() => { pick(new Set([...picked, ...visibleFiles.map((f) => f.name)])); setSelectionMode("manual"); }}>
                   {l("Add matching", "إضافة المطابق", "Добавить")}
                 </button>
                 <button onClick={() => pick(new Set())}>{l("Clear", "إلغاء التحديد", "Очистить")}</button>
@@ -873,6 +950,7 @@ export function Hub({
                         const v = new Set(picked);
                         if (!v.delete(f.name)) v.add(f.name);
                         pick(v);
+                        setSelectionMode("manual");
                       }}
                     />
                     <bdi>{f.name}</bdi>
@@ -930,35 +1008,75 @@ export function Hub({
                 <>
                   <div className="hub-line">
                     <label className="grow">
-                      {l("Revision folder naming", "تسمية مجلد المراجعة", "Имя папки ревизии")}
+                      {l("Folder layout", "سياسة تنظيم المجلد", "Структура папок")}
                       <select
-                        aria-label={l("Revision folder naming", "تسمية مجلد المراجعة", "Имя папки ревизии")}
-                        value={revisionMode}
+                        aria-label={l("Folder layout", "سياسة تنظيم المجلد", "Структура папок")}
+                        value={layoutMode}
                         onChange={(e) => {
-                          const mode = e.target.value as RevisionMode;
-                          setRevisionMode(mode);
-                          localStorage.hubRevisionMode = mode;
+                          const mode = e.target.value as LayoutMode;
+                          setLayoutMode(mode);
                         }}
                       >
-                        <option value="full">
-                          {l("Full commit ID (default · compatible)", "معرّف الالتزام الكامل (افتراضي متوافق)", "Полный ID коммита (по умолчанию)")}
+                        <option value="project">
+                          {l("Project Folder (default · direct contents)", "مجلد المشروع (افتراضي · محتوى مباشر)", "Папка проекта (по умолчанию)")}
                         </option>
-                        <option value="short">
-                          {l("Short commit ID (12 characters)", "معرّف مختصر (12 خانة)", "Короткий ID коммита (12 символов)")}
+                        <option value="owner_project">
+                          {l("Owner / Project", "المالك / المشروع", "Владелец / Проект")}
                         </option>
-                        <option value="ref_short">
-                          {l("Branch/tag + short commit ID", "اسم الفرع أو الوسم + معرّف مختصر", "Ветка/тег + короткий ID")}
+                        <option value="separate_revisions">
+                          {l("Separate Revisions", "فصل المراجعات", "Отдельные ревизии")}
+                        </option>
+                        <option value="legacy">
+                          {l("Legacy Layout (kind/owner/project/sha)", "البنية القديمة (النوع/المالك/المشروع/SHA)", "Старый формат (тип/владелец/проект/sha)")}
                         </option>
                       </select>
                     </label>
-                    <input
-                      dir="ltr"
-                      aria-label={l("Custom subfolder", "مجلد فرعي مخصص", "Пользовательская подпапка")}
-                      placeholder={kind + "/" + spec().repo}
-                      value={folder}
-                      onChange={(e) => rename(e.target.value)}
-                    />
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={directTarget}
+                        onChange={(e) => setDirectTarget(e.target.checked)}
+                      />
+                      {l("Use selected folder directly", "استخدام المجلد المحدد مباشرة", "Использовать выбранную папку напрямую")}
+                    </label>
                   </div>
+                  {(layoutMode === "separate_revisions" || layoutMode === "legacy") && !directTarget && (
+                    <div className="hub-line">
+                      <label className="grow">
+                        {l("Revision folder naming", "تسمية مجلد المراجعة", "Имя папки ревизии")}
+                        <select
+                          aria-label={l("Revision folder naming", "تسمية مجلد المراجعة", "Имя папки ревизии")}
+                          value={revisionMode}
+                          onChange={(e) => {
+                            const mode = e.target.value as RevisionMode;
+                            setRevisionMode(mode);
+                            localStorage.hubRevisionMode = mode;
+                          }}
+                        >
+                          <option value="full">
+                            {l("Full commit ID (default · compatible)", "معرّف الالتزام الكامل (افتراضي متوافق)", "Полный ID коммита (по умолчанию)")}
+                          </option>
+                          <option value="short">
+                            {l("Short commit ID (12 characters)", "معرّف مختصر (12 خانة)", "Короткий ID коммита (12 символов)")}
+                          </option>
+                          <option value="ref_short">
+                            {l("Branch/tag + short commit ID", "اسم الفرع أو الوسم + معرّف مختصر", "Ветка/тег + короткий ID")}
+                          </option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {!directTarget && (
+                    <div className="hub-line">
+                      <input
+                        dir="ltr"
+                        aria-label={l("Custom subfolder", "مجلد فرعي مخصص", "Пользовательская подпапка")}
+                        placeholder={spec().repo.split("/").pop() || spec().repo}
+                        value={folder}
+                        onChange={(e) => rename(e.target.value)}
+                      />
+                    </div>
+                  )}
                   <div className="hub-path-preview">
                     <small>
                       {l("Final destination path", "المسار النهائي للحفظ", "Итоговый путь сохранения")}
@@ -970,7 +1088,34 @@ export function Hub({
                     ) : (
                       <small>{l("Calculating path…", "جارٍ حساب المسار…", "Расчёт пути…")}</small>
                     )}
-                    {plannedPath?.collision && (
+                    {plannedPath?.antiDupApplied && (
+                      <small role="status">
+                        {l(
+                          "Using selected folder directly to avoid repeating the project name.",
+                          "سيُستخدم المجلد المحدد مباشرة لتجنب تكرار اسم المشروع.",
+                          "Используется выбранная папка без дублирования имени проекта.",
+                        )}
+                      </small>
+                    )}
+                    {plannedPath?.existingStatus === "different_project" && (
+                      <small role="alert">
+                        {l(
+                          "Destination belongs to another project — choose another folder or name.",
+                          "الوجهة مرتبطة بمشروع آخر — اختر مجلدًا أو اسمًا مختلفًا.",
+                          "Папка привязана к другому проекту — выберите другое имя.",
+                        )}
+                      </small>
+                    )}
+                    {plannedPath?.existingStatus === "unidentified" && (
+                      <small role="alert">
+                        {l(
+                          "Folder already has files without a verified binding — use Verify & Import or choose another folder.",
+                          "يحتوي المجلد على ملفات دون ربط موثوق — استخدم الفحص والاستيراد أو اختر مجلدًا آخر.",
+                          "В папке есть файлы без привязки — используйте проверку и импорт или другую папку.",
+                        )}
+                      </small>
+                    )}
+                    {plannedPath?.collision && plannedPath.existingStatus === "none" && (
                       <small role="status">
                         {l(
                           "Short name collision detected — extended automatically to keep revisions separate.",
@@ -982,9 +1127,9 @@ export function Hub({
                     {!validCli && (
                       <small>
                         {l(
-                          "hf CLI requires the default folder, full commit ID, and unlimited speed.",
-                          "يتطلب hf CLI المجلد الافتراضي ومعرّف الالتزام الكامل وسرعة غير مقيدة.",
-                          "Для hf CLI нужны папка по умолчанию, полный ID коммита и безлимитная скорость.",
+                          "hf CLI requires Legacy Layout, default folder, full commit ID, and unlimited speed. Native Rust transfer supports all layouts.",
+                          "يتطلب hf CLI البنية القديمة والمجلد الافتراضي ومعرّف الالتزام الكامل وسرعة غير مقيدة. يدعم محرك Rust الأصلي جميع الأنماط.",
+                          "Для hf CLI нужны старый формат, папка по умолчанию, полный ID и безлимитная скорость. Встроенный движок Rust поддерживает все режимы.",
                         )}
                       </small>
                     )}

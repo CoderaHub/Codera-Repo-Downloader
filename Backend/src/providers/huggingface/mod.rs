@@ -11,26 +11,38 @@ mod storage;
 mod transfer;
 pub(super) use storage::{remove, verify_row};
 pub(super) use transfer::run;
+pub(crate) use storage::{
+    child, regular, try_lock_root, upsert_binding, get_binding,
+};
+pub(crate) use transfer::{client_hf_pub, token_pub, api_pub};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Spec {
-    kind: String,
-    repo: String,
-    revision: String,
+    pub(crate) kind: String,
+    pub(crate) repo: String,
+    pub(crate) revision: String,
     #[serde(default)]
-    account: String,
+    pub(crate) account: String,
     #[serde(default)]
-    cli: bool,
+    pub(crate) cli: bool,
     #[serde(default)]
-    folder: String,
+    pub(crate) folder: String,
     #[serde(default)]
-    import: bool,
+    pub(crate) import: bool,
     #[serde(default, rename = "revisionRef")]
-    revision_ref: String,
+    pub(crate) revision_ref: String,
     #[serde(default, rename = "revisionMode")]
-    revision_mode: String,
+    pub(crate) revision_mode: String,
     #[serde(default, rename = "resolvedFolder")]
-    resolved_folder: String,
+    pub(crate) resolved_folder: String,
+    #[serde(default, rename = "layoutMode")]
+    pub(crate) layout_mode: String,
+    #[serde(default, rename = "directTarget")]
+    pub(crate) direct_target: bool,
+    #[serde(default, rename = "selectionMode")]
+    pub(crate) selection_mode: String,
+    #[serde(default, rename = "resolvedRoot")]
+    pub(crate) resolved_root: String,
 }
 impl Spec {
     fn validate(&self) -> Result<()> {
@@ -403,23 +415,61 @@ mod tests {
         let sha1 = "abcdef1234561111111111111111111111111111";
         let sha2 = "abcdef1234562222222222222222222222222222";
 
-        // 1. Default full mode preserves legacy 40-char layout and allows hf CLI.
+        // 1. Default full mode in legacy layout preserves 40-char path and allows hf CLI.
         let spec_full: Spec = serde_json::from_value(json!({
-            "kind": "models", "repo": "org/tiny", "revision": sha1
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "legacy"
         }))?;
         let p_full = storage::plan_destination(dir, &spec_full, None)?;
         assert_eq!(p_full.folder, sha1);
         assert!(!p_full.collision);
         assert!(p_full.cli_allowed);
+        assert_eq!(p_full.existing_status, "none");
 
-        // 2. Short mode (12 chars) disables hf CLI.
+        // 2. Project Folder mode (new default) puts contents directly under <dir>/tiny
+        let spec_proj: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "project"
+        }))?;
+        let p_proj = storage::plan_destination(dir, &spec_proj, None)?;
+        assert_eq!(PathBuf::from(&p_proj.path), base.join("tiny"));
+        assert!(!p_proj.cli_allowed);
+
+        // Direct target uses the selected folder directly without adding tiny/tiny
+        let spec_direct: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "project", "directTarget": true
+        }))?;
+        let p_direct = storage::plan_destination(dir, &spec_direct, None)?;
+        assert_eq!(PathBuf::from(&p_direct.path), base);
+
+        // Anti-duplication: if dir itself ends with "tiny" and is empty/same project, never create tiny/tiny!
+        let tiny_dir = base.join("tiny");
+        fs::create_dir_all(&tiny_dir)?;
+        let p_anti_dup = storage::plan_destination(tiny_dir.to_str().unwrap(), &spec_proj, None)?;
+        assert_eq!(PathBuf::from(&p_anti_dup.path), tiny_dir);
+        fs::remove_dir_all(&tiny_dir)?;
+
+        // Owner / Project mode
+        let spec_owner: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "owner_project"
+        }))?;
+        let p_owner = storage::plan_destination(dir, &spec_owner, None)?;
+        assert_eq!(PathBuf::from(&p_owner.path), base.join("org").join("tiny"));
+        assert!(!p_owner.cli_allowed);
+
+        // Custom folder name overrides project name cleanly
+        let spec_custom: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "project", "folder": "MyModel"
+        }))?;
+        let p_custom = storage::plan_destination(dir, &spec_custom, None)?;
+        assert_eq!(PathBuf::from(&p_custom.path), base.join("MyModel"));
+
+        // 3. Separate Revisions short mode (12 chars) disables hf CLI.
         let spec_short1: Spec = serde_json::from_value(json!({
-            "kind": "models", "repo": "org/tiny", "revision": sha1, "revisionMode": "short"
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "legacy", "revisionMode": "short"
         }))?;
         let p1 = storage::plan_destination(dir, &spec_short1, None)?;
         assert_eq!(p1.folder, &sha1[..12]);
         assert!(!p1.cli_allowed);
-        // Simulate sha1 folder written with marker.
+        // Simulate sha1 folder written with marker (read-only legacy recognition test).
         fs::create_dir_all(&p1.path)?;
         storage::write_marker(Path::new(&p1.path), &spec_short1)?;
         // Planning sha1 again reuses its own folder.
@@ -427,16 +477,16 @@ mod tests {
         assert_eq!(p1_again.folder, &sha1[..12]);
         assert!(!p1_again.collision);
 
-        // 3. Different SHA sharing the same 12-char prefix auto-extends instead of colliding.
+        // 4. Different SHA sharing the same 12-char prefix auto-extends instead of colliding.
         let spec_short2: Spec = serde_json::from_value(json!({
-            "kind": "models", "repo": "org/tiny", "revision": sha2, "revisionMode": "short"
+            "kind": "models", "repo": "org/tiny", "revision": sha2, "layoutMode": "legacy", "revisionMode": "short"
         }))?;
         let p2 = storage::plan_destination(dir, &spec_short2, None)?;
         assert_ne!(p2.folder, p1.folder);
         assert_eq!(p2.folder, &sha2[..16]);
         assert!(p2.collision);
 
-        // 4. Unidentified existing folder is NEVER adopted or merged.
+        // 5. Unidentified existing folder is NEVER adopted or merged.
         let mystery = base.join("models").join("org").join("tiny").join(&sha2[..16]);
         fs::create_dir_all(&mystery)?;
         let p2_safe = storage::plan_destination(dir, &spec_short2, None)?;
@@ -444,20 +494,28 @@ mod tests {
         assert_eq!(p2_safe.folder, &sha2[..20]);
         assert!(p2_safe.collision);
 
-        // 5. Ref + short handles slashes, reserved Windows names, and avoids duplicating SHA.
+        // 6. Ref + short handles slashes, reserved Windows names, and avoids duplicating SHA.
         assert_eq!(storage::sanitize_ref("feature/audio"), "feature_audio");
         assert_eq!(storage::sanitize_ref("refs/pr/3"), "refs_pr_3");
         assert_eq!(storage::sanitize_ref("CON"), "_CON");
         assert_eq!(storage::sanitize_ref(sha1), "");
         let spec_ref: Spec = serde_json::from_value(json!({
-            "kind": "models", "repo": "org/tiny", "revision": sha1,
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "legacy",
             "revisionMode": "ref_short", "revisionRef": "feature/audio"
         }))?;
         let p_ref = storage::plan_destination(dir, &spec_ref, None)?;
         assert_eq!(p_ref.folder, format!("feature_audio-{}", &sha1[..12]));
         assert!(!p_ref.cli_allowed);
 
-        // 6. Changing default mode does not alter an already-pinned job's resolvedFolder.
+        // 7. Separate Revisions mode puts revision folder directly under project folder (no kind/owner layers).
+        let spec_sep: Spec = serde_json::from_value(json!({
+            "kind": "models", "repo": "org/tiny", "revision": sha1, "layoutMode": "separate_revisions",
+            "revisionMode": "ref_short", "revisionRef": "main"
+        }))?;
+        let p_sep = storage::plan_destination(dir, &spec_sep, None)?;
+        assert_eq!(PathBuf::from(&p_sep.path), base.join("tiny").join(format!("main-{}", &sha1[..12])));
+
+        // 8. Changing default mode does not alter an already-pinned job's resolvedRoot or resolvedFolder.
         let pinned_job: Job = serde_json::from_value(json!({
             "id": "job1", "batch": "b1", "dir": dir, "repo": "hf/models/org/tiny",
             "home": "", "branch": "feature/audio", "name": "org/tiny",
@@ -472,13 +530,30 @@ mod tests {
         let resolved_root = storage::root(&pinned_job, pinned_job.hub.as_ref().unwrap(), false)?;
         assert_eq!(resolved_root, PathBuf::from(&p_ref.path));
 
-        // 7. Legacy 40-char folder without marker is recognized and preserved.
+        // 9. Legacy 40-char folder without marker is recognized and preserved.
         let legacy_path = base.join("models").join("org").join("tiny").join(sha1);
         fs::create_dir_all(&legacy_path)?;
         assert_eq!(
             storage::identify_existing_revision(&legacy_path, None, "models", "org/tiny")?,
             Some(sha1.to_string())
         );
+
+        // 10. Direct mode creates NO permanent .codera-revision.json marker on disk!
+        let direct_test_dir = base.join("direct-clean");
+        let direct_job: Job = serde_json::from_value(json!({
+            "id": "job2", "batch": "b2", "dir": direct_test_dir.to_str().unwrap(), "repo": "hf/models/org/tiny",
+            "home": "", "branch": "main", "name": "org/tiny",
+            "engine": "none", "speed": 0, "parallel": 1, "docs": false, "links": false, "ar": false,
+            "r": { "tag": sha1, "date": "", "pre": false, "latest": true, "body": "", "files": [] },
+            "hub": {
+                "kind": "models", "repo": "org/tiny", "revision": sha1,
+                "layoutMode": "project", "directTarget": true,
+                "resolvedRoot": direct_test_dir.to_str().unwrap()
+            }
+        }))?;
+        let direct_out = storage::root(&direct_job, direct_job.hub.as_ref().unwrap(), true)?;
+        assert_eq!(direct_out, direct_test_dir);
+        assert!(!direct_test_dir.join(".codera-revision.json").exists());
 
         fs::remove_dir_all(base)?;
         Ok(())

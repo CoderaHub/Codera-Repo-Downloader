@@ -1,15 +1,61 @@
 use super::*;
+use std::sync::LazyLock;
 
 pub(super) const REVISION_MARKER: &str = ".codera-revision.json";
 
+static ROOT_LOCKS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+
+pub(crate) struct RootLockGuard(PathBuf);
+impl Drop for RootLockGuard {
+    fn drop(&mut self) {
+        ROOT_LOCKS.lock().unwrap().remove(&self.0);
+    }
+}
+
+pub(crate) fn try_lock_root(path: &Path) -> Result<RootLockGuard> {
+    let key = PathBuf::from(path.to_string_lossy().replace('/', "\\").to_lowercase());
+    ensure!(
+        ROOT_LOCKS.lock().unwrap().insert(key.clone()),
+        "Another operation is accessing this repository folder"
+    );
+    Ok(RootLockGuard(key))
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PlannedPath {
-    pub(super) path: String,
-    pub(super) folder: String,
-    pub(super) collision: bool,
-    pub(super) cli_allowed: bool,
-    pub(super) cli_reason: Option<String>,
+pub(crate) struct PlannedPath {
+    pub(crate) path: String,
+    pub(crate) folder: String,
+    pub(crate) layout_mode: String,
+    pub(crate) direct_target: bool,
+    pub(crate) collision: bool,
+    pub(crate) existing_status: String, // "none" | "same_project" | "different_project" | "unidentified"
+    pub(crate) existing_repo: Option<String>,
+    pub(crate) existing_revision: Option<String>,
+    pub(crate) anti_dup_applied: bool,
+    pub(crate) cli_allowed: bool,
+    pub(crate) cli_reason: Option<String>,
+}
+
+pub(crate) fn upsert_binding(db: &rusqlite::Connection, root_dir: &Path, body: &Value) -> Result<()> {
+    let key = root_dir.to_string_lossy().into_owned();
+    db.execute(
+        "INSERT OR REPLACE INTO hub_roots(root, body) VALUES(?1, ?2)",
+        rusqlite::params![key, body.to_string()],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn get_binding(db: &rusqlite::Connection, root_dir: &Path) -> Option<Value> {
+    let key = root_dir.to_string_lossy().into_owned();
+    let raw: String = db
+        .query_row(
+            "SELECT body FROM hub_roots WHERE root=?1 COLLATE NOCASE",
+            [key],
+            |r| r.get(0),
+        )
+        .ok()?;
+    serde_json::from_str(&raw).ok()
 }
 
 pub(super) fn sanitize_ref(raw: &str) -> String {
@@ -85,7 +131,7 @@ pub(super) fn sanitize_ref(raw: &str) -> String {
     }
 }
 
-pub(super) fn regular(path: &Path, dir: bool) -> Result<bool> {
+pub(crate) fn regular(path: &Path, dir: bool) -> Result<bool> {
     match path.symlink_metadata() {
         Ok(m) => {
             ensure!(
@@ -99,7 +145,7 @@ pub(super) fn regular(path: &Path, dir: bool) -> Result<bool> {
     }
 }
 
-pub(super) fn child(root: &Path, name: &str, create: bool) -> Result<PathBuf> {
+pub(crate) fn child(root: &Path, name: &str, create: bool) -> Result<PathBuf> {
     ensure!(relative(name), "Unsafe file path");
     let mut out = root.to_path_buf();
     let mut parts = name.split('/').peekable();
@@ -118,7 +164,59 @@ pub(super) fn child(root: &Path, name: &str, create: bool) -> Result<PathBuf> {
     Ok(out)
 }
 
-pub(super) fn identify_existing_revision(
+/// Identifies a folder's owner from SQLite `hub_roots`, `history`, 40-char legacy name,
+/// or a read-only legacy `.codera-revision.json` marker (never trusted alone for deletion).
+fn identify_any_binding(
+    dir: &Path,
+    db: Option<&rusqlite::Connection>,
+) -> Result<Option<(String, String, String)>> {
+    if !regular(dir, true)? {
+        return Ok(None);
+    }
+    if let Some(conn) = db {
+        if let Some(b) = get_binding(conn, dir) {
+            let k = s(&b, "kind");
+            let r = s(&b, "repo");
+            let rev = s(&b, "revision");
+            if !k.is_empty() && !r.is_empty() && hex(&rev, 40) {
+                return Ok(Some((k, r, rev.to_ascii_lowercase())));
+            }
+        }
+        let dir_str = dir.to_string_lossy().into_owned();
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT body FROM history WHERE json_extract(body,'$.root')=?1 COLLATE NOCASE ORDER BY rowid DESC LIMIT 5",
+        ) {
+            if let Ok(rows) = stmt.query_map([dir_str], |r| r.get::<_, String>(0)) {
+                for row in rows.flatten() {
+                    if let Ok(val) = serde_json::from_str::<Value>(&row) {
+                        let k = s(&val["job"]["hub"], "kind");
+                        let r = s(&val["job"]["hub"], "repo");
+                        let rev = s(&val["job"]["hub"], "revision");
+                        if !k.is_empty() && !r.is_empty() && hex(&rev, 40) {
+                            return Ok(Some((k, r, rev.to_ascii_lowercase())));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let marker = dir.join(REVISION_MARKER);
+    if regular(&marker, false)? {
+        if let Ok(text) = fs::read_to_string(&marker) {
+            if let Ok(val) = serde_json::from_str::<Value>(&text) {
+                let k = s(&val, "kind");
+                let r = s(&val, "repo");
+                let rev = s(&val, "revision");
+                if !k.is_empty() && !r.is_empty() && hex(&rev, 40) {
+                    return Ok(Some((k, r, rev.to_ascii_lowercase())));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn identify_existing_revision(
     dir: &Path,
     db: Option<&rusqlite::Connection>,
     kind: &str,
@@ -132,43 +230,15 @@ pub(super) fn identify_existing_revision(
             return Ok(Some(leaf.to_ascii_lowercase()));
         }
     }
-    let marker = dir.join(REVISION_MARKER);
-    if regular(&marker, false)? {
-        if let Ok(text) = fs::read_to_string(&marker) {
-            if let Ok(val) = serde_json::from_str::<Value>(&text) {
-                let rev = s(&val, "revision");
-                if hex(&rev, 40)
-                    && s(&val, "kind").eq_ignore_ascii_case(kind)
-                    && s(&val, "repo").eq_ignore_ascii_case(repo)
-                {
-                    return Ok(Some(rev.to_ascii_lowercase()));
-                }
-            }
-        }
-    }
-    if let Some(conn) = db {
-        let dir_str = dir.to_string_lossy().into_owned();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT body FROM history WHERE json_extract(body,'$.root')=?1 COLLATE NOCASE LIMIT 5",
-        ) {
-            if let Ok(rows) = stmt.query_map([dir_str], |r| r.get::<_, String>(0)) {
-                for row in rows.flatten() {
-                    if let Ok(val) = serde_json::from_str::<Value>(&row) {
-                        let rev = s(&val["job"]["hub"], "revision");
-                        if hex(&rev, 40)
-                            && s(&val["job"]["hub"], "kind").eq_ignore_ascii_case(kind)
-                            && s(&val["job"]["hub"], "repo").eq_ignore_ascii_case(repo)
-                        {
-                            return Ok(Some(rev.to_ascii_lowercase()));
-                        }
-                    }
-                }
-            }
+    if let Some((bk, br, brev)) = identify_any_binding(dir, db)? {
+        if bk.eq_ignore_ascii_case(kind) && br.eq_ignore_ascii_case(repo) {
+            return Ok(Some(brev));
         }
     }
     Ok(None)
 }
 
+#[cfg(test)]
 pub(super) fn write_marker(dir: &Path, spec: &Spec) -> Result<()> {
     let marker = dir.join(REVISION_MARKER);
     if regular(&marker, false)? {
@@ -197,6 +267,13 @@ fn validate_base(dir: &str) -> Result<PathBuf> {
         regular(p, true)?;
     }
     Ok(base)
+}
+
+fn effective_layout_mode(spec: &Spec) -> &str {
+    match spec.layout_mode.as_str() {
+        "project" | "owner_project" | "separate_revisions" | "legacy" => spec.layout_mode.as_str(),
+        _ => "legacy",
+    }
 }
 
 fn candidate_folders(spec: &Spec) -> Vec<String> {
@@ -228,8 +305,31 @@ fn candidate_folders(spec: &Spec) -> Vec<String> {
     }
 }
 
-/// Pure read-only destination planner used identically by preview and execution.
-pub(super) fn plan_destination(
+fn inspect_existing(
+    path: &Path,
+    db: Option<&rusqlite::Connection>,
+    spec: &Spec,
+) -> Result<(String, Option<String>, Option<String>)> {
+    if !regular(path, true)? {
+        return Ok(("none".into(), None, None));
+    }
+    if let Some((bk, br, brev)) = identify_any_binding(path, db)? {
+        if bk.eq_ignore_ascii_case(&spec.kind) && br.eq_ignore_ascii_case(&spec.repo) {
+            return Ok(("same_project".into(), Some(br), Some(brev)));
+        }
+        return Ok(("different_project".into(), Some(br), Some(brev)));
+    }
+    let is_empty = fs::read_dir(path)
+        .ok()
+        .is_some_and(|mut it| it.next().is_none());
+    if is_empty {
+        return Ok(("none".into(), None, None));
+    }
+    Ok(("unidentified".into(), None, None))
+}
+
+/// Pure read-only destination planner shared by preview, transfer, verify, update and organize.
+pub(crate) fn plan_destination(
     dir: &str,
     spec: &Spec,
     db: Option<&rusqlite::Connection>,
@@ -237,20 +337,120 @@ pub(super) fn plan_destination(
     spec.validate()?;
     ensure!(hex(&spec.revision, 40), "Pin the revision before downloading");
     let base = validate_base(dir)?;
-    if spec.import {
+    let layout = effective_layout_mode(spec).to_owned();
+    let target_sha = spec.revision.to_ascii_lowercase();
+
+    if spec.import || spec.direct_target {
+        let (existing_status, existing_repo, existing_revision) =
+            inspect_existing(&base, db, spec)?;
         return Ok(PlannedPath {
             path: base.display().to_string(),
             folder: String::new(),
-            collision: false,
+            layout_mode: layout,
+            direct_target: true,
+            collision: existing_status == "different_project",
+            existing_status,
+            existing_repo,
+            existing_revision,
+            anti_dup_applied: false,
             cli_allowed: false,
-            cli_reason: Some("import".into()),
+            cli_reason: Some(if spec.import { "import".into() } else { "direct_target".into() }),
         });
     }
+
+    let proj_name = spec.repo.rsplit('/').next().unwrap_or(&spec.repo);
+
+    if layout == "project" {
+        let leaf = if spec.folder.is_empty() {
+            proj_name.to_owned()
+        } else {
+            spec.folder.clone()
+        };
+        let mut anti_dup_applied = false;
+        let target = if spec.folder.is_empty()
+            && base
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case(proj_name))
+        {
+            let (st, _, _) = inspect_existing(&base, db, spec)?;
+            if st == "none" || st == "same_project" {
+                anti_dup_applied = true;
+                base.clone()
+            } else {
+                let mut out = base.clone();
+                for part in leaf.split('/') {
+                    ensure!(component(part), "Invalid folder");
+                    out.push(part);
+                    regular(&out, true)?;
+                }
+                out
+            }
+        } else {
+            let mut out = base.clone();
+            for part in leaf.split('/') {
+                ensure!(component(part), "Invalid folder");
+                out.push(part);
+                regular(&out, true)?;
+            }
+            out
+        };
+        ensure!(target.display().to_string().len() < 248, "Destination path is too long for Windows");
+        let (existing_status, existing_repo, existing_revision) =
+            inspect_existing(&target, db, spec)?;
+        return Ok(PlannedPath {
+            path: target.display().to_string(),
+            folder: String::new(),
+            layout_mode: layout,
+            direct_target: false,
+            collision: existing_status == "different_project" || existing_status == "unidentified",
+            existing_status,
+            existing_repo,
+            existing_revision,
+            anti_dup_applied,
+            cli_allowed: false,
+            cli_reason: Some("layout_mode".into()),
+        });
+    }
+
+    if layout == "owner_project" {
+        let mut target = base.clone();
+        let prefix = if spec.folder.is_empty() {
+            spec.repo.clone()
+        } else {
+            spec.folder.clone()
+        };
+        for part in prefix.split('/') {
+            ensure!(component(part), "Invalid folder");
+            target.push(part);
+            regular(&target, true)?;
+        }
+        ensure!(target.display().to_string().len() < 248, "Destination path is too long for Windows");
+        let (existing_status, existing_repo, existing_revision) =
+            inspect_existing(&target, db, spec)?;
+        return Ok(PlannedPath {
+            path: target.display().to_string(),
+            folder: String::new(),
+            layout_mode: layout,
+            direct_target: false,
+            collision: existing_status == "different_project" || existing_status == "unidentified",
+            existing_status,
+            existing_repo,
+            existing_revision,
+            anti_dup_applied: false,
+            cli_allowed: false,
+            cli_reason: Some("layout_mode".into()),
+        });
+    }
+
+    // `separate_revisions` or `legacy`
     let mut parent = base;
-    let prefix = if spec.folder.is_empty() {
-        format!("{}/{}", spec.kind, spec.repo)
-    } else {
+    let prefix = if !spec.folder.is_empty() {
         spec.folder.clone()
+    } else if layout == "separate_revisions" {
+        proj_name.to_owned()
+    } else {
+        format!("{}/{}", spec.kind, spec.repo)
     };
     for part in prefix.split('/') {
         ensure!(component(part), "Invalid folder");
@@ -258,7 +458,6 @@ pub(super) fn plan_destination(
         regular(&parent, true)?;
     }
 
-    let target_sha = spec.revision.to_ascii_lowercase();
     let candidates = candidate_folders(spec);
     let mut collision = false;
     let mut chosen = None;
@@ -281,7 +480,11 @@ pub(super) fn plan_destination(
         }
     }
     let (folder, path) = chosen.context("No safe revision folder available")?;
-    let cli_reason = if !spec.folder.is_empty() {
+    ensure!(path.display().to_string().len() < 248, "Destination path is too long for Windows");
+    let (existing_status, existing_repo, existing_revision) = inspect_existing(&path, db, spec)?;
+    let cli_reason = if layout != "legacy" {
+        Some("layout_mode".into())
+    } else if !spec.folder.is_empty() {
         Some("custom_folder".into())
     } else if !spec.repo.contains('/') {
         Some("short_repo".into())
@@ -293,25 +496,75 @@ pub(super) fn plan_destination(
     Ok(PlannedPath {
         path: path.display().to_string(),
         folder,
+        layout_mode: layout,
+        direct_target: false,
         collision,
+        existing_status,
+        existing_repo,
+        existing_revision,
+        anti_dup_applied: false,
         cli_allowed: cli_reason.is_none(),
         cli_reason,
     })
 }
 
-pub(super) fn root(j: &Job, spec: &Spec, create: bool) -> Result<PathBuf> {
+pub(crate) fn root(j: &Job, spec: &Spec, create: bool) -> Result<PathBuf> {
     spec.validate()?;
     ensure!(
         hex(&spec.revision, 40),
         "Pin the revision before downloading"
     );
-    let mut base = validate_base(&j.dir)?;
-    if create && !spec.import {
-        prepare_destination(&j.dir)?;
+    if !spec.resolved_root.is_empty() {
+        let target = validate_base(&spec.resolved_root)?;
+        if create && !spec.import {
+            let mut cur = PathBuf::new();
+            for comp in target.components() {
+                cur.push(comp);
+                if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
+                    continue;
+                }
+                if !regular(&cur, true)? {
+                    fs::create_dir(&cur)?;
+                    ensure!(regular(&cur, true)?, "Missing directory");
+                }
+            }
+        }
+        return Ok(target);
     }
-    if spec.import {
-        ensure!(regular(&base, true)?, "Missing import folder");
+
+    let mut base = validate_base(&j.dir)?;
+    if spec.import || spec.direct_target {
+        if create && !spec.import {
+            prepare_destination(&j.dir)?;
+        } else {
+            ensure!(regular(&base, true)?, "Missing import folder");
+        }
         return Ok(base);
+    }
+
+    let layout = effective_layout_mode(spec);
+    if layout == "project" || layout == "owner_project" || layout == "separate_revisions" {
+        let planned = plan_destination(&j.dir, spec, None)?;
+        let target = PathBuf::from(planned.path);
+        if create {
+            let mut cur = PathBuf::new();
+            for comp in target.components() {
+                cur.push(comp);
+                if matches!(comp, std::path::Component::Prefix(_) | std::path::Component::RootDir) {
+                    continue;
+                }
+                if !regular(&cur, true)? {
+                    fs::create_dir(&cur)?;
+                    ensure!(regular(&cur, true)?, "Missing directory");
+                }
+            }
+        }
+        return Ok(target);
+    }
+
+    // Legacy layout — preserves exact historic behavior without writing permanent markers on disk.
+    if create {
+        prepare_destination(&j.dir)?;
     }
     let prefix = if spec.folder.is_empty() {
         format!("{}/{}", spec.kind, spec.repo)
@@ -331,21 +584,6 @@ pub(super) fn root(j: &Job, spec: &Spec, create: bool) -> Result<PathBuf> {
             ensure!(regular(&base, true)?, "Missing directory");
         }
     }
-    if create {
-        if let Some(owner) = identify_existing_revision(&base, None, &spec.kind, &spec.repo)? {
-            ensure!(
-                owner.eq_ignore_ascii_case(&spec.revision),
-                "Existing folder belongs to a different revision"
-            );
-        } else {
-            let mut entries = fs::read_dir(&base)?;
-            ensure!(
-                entries.next().is_none(),
-                "Existing folder cannot be verified; refusing to merge"
-            );
-        }
-        write_marker(&base, spec)?;
-    }
     Ok(base)
 }
 
@@ -356,7 +594,7 @@ pub(super) fn partial(j: &Job, file: &str) -> String {
     )
 }
 
-pub(super) fn checked(path: &Path, a: &Asset) -> Result<String> {
+pub(crate) fn checked(path: &Path, a: &Asset) -> Result<String> {
     ensure!(
         regular(path, false)? && path.metadata()?.len() == a.size,
         "Invalid file size: {}",
@@ -531,16 +769,6 @@ pub(crate) fn remove(db: &rusqlite::Connection, row: &Value) -> Result<bool> {
         }
     }
     if !spec.import && row["created"] == true && refs.is_empty() {
-        let marker = dir.join(REVISION_MARKER);
-        let only_marker = fs::read_dir(&dir)
-            .ok()
-            .is_some_and(|it| {
-                let names: Vec<_> = it.flatten().map(|e| e.file_name()).collect();
-                names.len() == 1 && names[0].to_string_lossy() == REVISION_MARKER
-            });
-        if only_marker && regular(&marker, false)? {
-            let _ = fs::remove_file(&marker);
-        }
         let _ = fs::remove_dir(dir);
     }
     Ok(retained)

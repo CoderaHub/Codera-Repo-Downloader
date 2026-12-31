@@ -1,14 +1,17 @@
 use super::storage::*;
 use super::*;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-static LOCKS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
-struct Writer(PathBuf);
-impl Drop for Writer {
-    fn drop(&mut self) {
-        LOCKS.lock().unwrap().remove(&self.0);
-    }
+pub(crate) fn client_hf_pub() -> Result<Client> {
+    client_hf()
 }
+pub(crate) fn token_pub(app: &tauri::AppHandle, account: &str) -> Result<String> {
+    token(app, account)
+}
+pub(crate) async fn api_pub(c: &Client, path: &str, key: &str) -> Result<Value> {
+    api(c, path, key).await
+}
+
 fn progress(app: &tauri::AppHandle, j: &Job, a: &Asset, state: &str, n: u64, rate: u64, wait: u64) {
     let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"size":a.size,"done":n,"rate":rate,"wait":wait}));
 }
@@ -325,14 +328,7 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     ensure!(identifier(&j.id) && j.id.len() <= 64, "Invalid download id");
     let dir = root(j, spec, false)?;
     let created = !dir.exists();
-    let _lock = {
-        let k = PathBuf::from(dir.to_string_lossy().to_lowercase());
-        ensure!(
-            LOCKS.lock().unwrap().insert(k.clone()),
-            "Another job is writing this revision"
-        );
-        Writer(k)
-    };
+    let _lock = try_lock_root(&dir)?;
     let mut names = HashSet::new();
     let files: Vec<_> = j.r.files.iter().filter(|a| a.selected).cloned().collect();
     ensure!(
@@ -469,5 +465,21 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     };
     row["summary"] = json!(tracker.finalize(outcome));
     save(app, &j.id, &row)?;
+    if outcome == "done" {
+        if let Ok(conn) = database(app) {
+            let binding = json!({
+                "kind": spec.kind,
+                "repo": spec.repo,
+                "revision": spec.revision,
+                "revisionRef": if spec.revision_ref.is_empty() { &j.branch } else { &spec.revision_ref },
+                "layoutMode": if spec.layout_mode.is_empty() { "legacy" } else { &spec.layout_mode },
+                "directTarget": spec.direct_target,
+                "selectionMode": if spec.selection_mode.is_empty() { "manual" } else { &spec.selection_mode },
+                "selectedFiles": j.r.files.iter().filter(|a| a.selected).map(|a| &a.name).collect::<Vec<_>>(),
+                "updatedAt": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+            });
+            let _ = upsert_binding(&conn, &dir, &binding);
+        }
+    }
     result
 }
