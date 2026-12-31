@@ -86,6 +86,16 @@ Original code is dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-
 See [dependency and brand review](THIRD-PARTY-NOTICES.md) and [contributing](CONTRIBUTING.md).
 This independent application is not affiliated with GitHub.
 
-Future portable builds produce an adjacent .exe.sha256 file.
+## Single-file portable build
+
+Copy the Windows x64 EXE alone. First launch extracts the embedded runtime to
+`%LOCALAPPDATA%\GitHubReleaseArchivist\Runtime`. Allow 1.1 GiB of free space.
+Startup works offline, checks file hashes and repairs damage using the EXE.
+User data remains separate. GitHub transfers require network access.
+
+For an explicitly requested build, place the complete Microsoft Fixed Version
+x64 runtime in webview2/ and run `Versioning\Build.ps1 -Mode Portable`.
+The script checks isolated launch, reuse and repair before replacing the EXE.
+Rebuild to update WebView2. The adjacent .exe.sha256 file is optional.
 Compare the digest with Get-FileHash -Algorithm SHA256 in PowerShell using a trusted reference.
 A matching digest does not authenticate the publisher.
