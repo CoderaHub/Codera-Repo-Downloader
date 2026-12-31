@@ -1,3 +1,4 @@
+import { summarize, smoothRate, duration, type Transfer } from "./progress";
 import { useContextMenu, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Catalog } from "./Catalog";
@@ -80,6 +81,7 @@ import Papa from "papaparse";
 import i18n from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
 import "./style.css";
+import "./progress.css";
 i18n.use(initReactI18next).init({
   lng: localStorage.archivistLanguage || "en",
   resources: {
@@ -201,6 +203,7 @@ const store = create<Store>()(
   ),
 );
 type Sample = {
+  estimate?: number;
   id: string;
   file: string;
   state: string;
@@ -211,7 +214,7 @@ type Sample = {
   at: number;
 };
 // Restored samples are display hints only. Rust checks the partial file before resuming.
-type Checkpoint = Pick<Sample, "id" | "file" | "done" | "size">;
+type Checkpoint = Pick<Sample, "estimate" | "id" | "file" | "done" | "size">;
 const samples = new Map<string, Sample>();
 const set = store.setState;
 const bytes = (n: number) => {
@@ -652,35 +655,81 @@ function App() {
       if (rows.some((h) => h.job.id === id)) await erase(id, files);
     }
   }
+  function transfers(j: Job, hint = 0) {
+    const paused = frozen(j), packing = finalizing[j.id];
+    return j.r.files.filter(a => a.selected).map(a => {
+      const p = samples.get(j.id + ":" + a.name);
+      const stale = !p || now - p.at >= 2500;
+      const size = p?.size || a.size || (packing ? p?.done : 0) || 0;
+      return {
+        name: a.name, size, estimate: a.source ? p?.estimate || hint : 0,
+        done: packing ? size : p?.done || 0,
+        rate: !paused && !packing && !stale && p?.state === "downloading" ? p.rate : 0,
+        state: packing ? "done" : p?.state === "downloading" && !paused && stale
+          ? "waiting" : p?.state || "queued",
+        wait: p ? Math.max(0, p.wait - Math.floor((now - p.at) / 1000)) : 0,
+      };
+    });
+  }
+  const unknownSize = l("Size not provided", "الحجم غير معلن", "Размер не указан");
+  const estimatedSize = l("Estimated ZIP size · actual size may vary", "حجم ZIP تقديري وقد يختلف الحجم الفعلي", "Оценка размера ZIP · итог может отличаться");
+  const approx = (n: ReturnType<typeof summarize>) => n.estimated ? "≈ " : "";
+  function percentText(n: ReturnType<typeof summarize>) {
+    return n.percent === null ? l("Streaming", "نقل مستمر", "Поток") :
+      approx(n) + n.percent.toFixed(1) + "%";
+  }
+  function bar(n: ReturnType<typeof summarize>, label: string) {
+    return <progress aria-label={label} max={100} value={n.percent ?? undefined}
+      aria-valuetext={percentText(n)} className={n.estimated ? "forecast" : ""} />;
+  }
+  function sizeText(n: ReturnType<typeof summarize>) {
+    if (n.unknown) return n.total && !n.estimated ? "≥ " + bytes(n.total) : unknownSize;
+    return approx(n) + bytes(n.total);
+  }
+  function eta(n: ReturnType<typeof summarize>, stopped: boolean) {
+    if (n.remaining === 0) return "00:00:00";
+    if (stopped) return l("Paused", "متوقف مؤقتًا", "Пауза");
+    if (n.unknown) return l("Unknown size","الحجم غير معروف","Размер неизвестен");
+    return n.seconds === null ? l("Waiting for data","بانتظار البيانات","Ожидание данных") :
+      "≈ " + duration(n.seconds);
+  }
+  function overview() {
+    const pending = queue.filter(j => !focus || j.batch === focus);
+    if (!pending.length) return null;
+    const ids = new Set(pending.map(j => j.id)), groups = new Set(pending.map(j => j.batch));
+    const completed = rows.filter(h => h.state === "done" && groups.has(h.job.batch) && !ids.has(h.job.id));
+    if (pending.length + completed.length < 2) return null;
+    const hints = new Map<string, number>();
+    for (const job of pending) for (const a of job.r.files) {
+      if (!a.source || !a.selected) continue;
+      const sample = samples.get(job.id + ":" + a.name);
+      const hint = sample?.size || sample?.estimate;
+      if (hint) hints.set(job.batch, hint);
+    }
+    const parts: Transfer[] = pending.flatMap(j => transfers(j, hints.get(j.batch)));
+    for (const h of completed) {
+      const size = h.result?.bytes || 0;
+      parts.push({size, done: size, rate: 0});
+    }
+    const n = summarize(parts);
+    const blocked = paused || pending.some(j => held.includes(j.batch));
+    const label = focus ? l("Project downloads","تنزيلات المشروع","Загрузки проекта") :
+      l("Active and queued projects","المشاريع النشطة والمنتظرة","Активные и ожидающие проекты");
+    return <section className="metrics queue-summary">
+      <div className="line"><strong>{label}</strong><bdi>{percentText(n)}</bdi>
+        <span className="grow"/><bdi dir="ltr">{bytes(n.done)} / {sizeText(n)}</bdi>
+      </div>
+      {bar(n,label)}
+      <div className="line"><span>{l("Download time left","وقت التنزيل المتبقي","Осталось до загрузки")} <bdi>{eta(n,blocked)}</bdi></span>
+        <span className="grow"/><bdi dir="ltr">{bytes(n.rate)}/s</bdi></div>
+      {n.estimated && <small>{estimatedSize}</small>}
+    </section>;
+  }
   function meter(j: Job) {
-    const paused = frozen(j),
-      packing = finalizing[j.id];
-    const list = j.r.files
-      .filter((a) => a.selected)
-      .map((a) => {
-        const p = samples.get(j.id + ":" + a.name);
-        return {
-          name: a.name,
-          size: p?.size || a.size,
-          done: packing ? p?.size || a.size || p?.done || 0 : p?.done || 0,
-          rate: !paused && p && now - p.at < 2500 ? p.rate : 0,
-          state:
-            packing ? "done" :
-            p?.state === "downloading" && !paused && now - p.at > 2500
-              ? "waiting"
-              : p?.state || "queued",
-          wait: p ? Math.max(0, p.wait - Math.floor((now - p.at) / 1000)) : 0,
-        };
-      });
-    const sum = (k: "done" | "size" | "rate") =>
-      list.reduce((n, v) => n + v[k], 0);
-    const total = list.every((v) => v.size) ? sum("size") : 0,
-      done = sum("done"),
-      rate = sum("rate");
-    const duration = (seconds: number) =>
-      [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-        .map((v) => String(v).padStart(2, "0"))
-        .join(":");
+    const paused = frozen(j), packing = finalizing[j.id];
+    const list = transfers(j);
+    const n = summarize(list);
+    const { done, rate } = n;
     const states: Record<string, string> = {
       paused: l("Paused", "متوقف مؤقتًا", "Пауза"),
       restored: l("Last reported", "آخر تقدم مسجل", "Последние данные"),
@@ -693,8 +742,6 @@ function App() {
       downloading: t("جارٍ التنزيل", "Downloading"),
       failed: l("Failed", "فشل", "Ошибка"),
     };
-    const pct = (n: number, m: number) =>
-      m ? Math.min(100, (n * 100) / m).toFixed(1) + "%" : "—";
     return (
       <div className="metrics">
         <div className="stats">
@@ -702,21 +749,15 @@ function App() {
             [l("Downloaded", "تم تنزيل", "Загружено"), bytes(done)],
             [
               l("Total size", "الحجم الكلي", "Размер"),
-              total
-                ? bytes(total)
-                : sum("size")
-                  ? bytes(sum("size")) + " + ?"
-                  : "—",
+              sizeText(n),
             ],
             [
               l("Speed", "السرعة الحالية", "Скорость"),
               packing ? "—" : bytes(rate) + "/s",
             ],
             [
-              l("Time left", "الوقت المتبقي", "Осталось"),
-              rate && total
-                ? duration(Math.ceil(Math.max(0, total - done) / rate))
-                : "—",
+              l("Download time left","وقت التنزيل المتبقي","Осталось до загрузки"),
+              eta(n, paused && !packing),
             ],
           ].map(([k, v]) => (
             <div key={k}>
@@ -737,14 +778,21 @@ function App() {
                   )
               : paused
                 ? l("Paused", "متوقف مؤقتًا", "Пауза")
-                : pct(done, total)}
+                : percentText(n)}
           </strong>
-          <progress max={total || 1} value={total ? done : undefined} />
+          {bar(n, j.name)}
           <span dir="ltr">
             {list.filter((v) => v.state === "done").length}/{list.length}
           </span>
         </div>
-        {list.map((v) => (
+        <div className="transfer-detail">
+          {n.estimated && <span>{estimatedSize}</span>}
+          {n.remaining !== null && <span>{l("Remaining","المتبقي","Осталось")} <bdi>{approx(n)}{bytes(n.remaining)}</bdi></span>}
+          {paused && <bdi>{percentText(n)}</bdi>}
+        </div>
+        {list.map((v) => {
+          const file = summarize([v]);
+          return (
           <div className="sample" key={v.name}>
             <div className="line">
               <b dir="ltr" className="grow">
@@ -758,15 +806,16 @@ function App() {
               </small>
             </div>
             <div dir="ltr">
-              {bytes(v.done)} / {v.size ? bytes(v.size) : "—"} ·{" "}
-              {pct(v.done, v.size)}{" "}
+              {bytes(v.done)} / {sizeText(file)} ·{" "}
+              {percentText(file)}{" "}
               {v.state === "downloading" && !paused
                 ? " · " + bytes(v.rate) + "/s"
                 : ""}
             </div>
-            <progress max={v.size || 1} value={v.size ? v.done : undefined} />
+            {bar(file, v.name)}
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   }
@@ -851,7 +900,9 @@ function App() {
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
     const un = listen<Sample>("progress", ({ payload: p }) => {
-      samples.set(p.id + ":" + p.file, { ...p, at: Date.now() });
+      const key = p.id + ":" + p.file, at = Date.now(), prev = samples.get(key);
+      samples.set(key, { ...p, at, estimate: p.estimate || prev?.estimate,
+        rate: smoothRate(prev, p, at) });
     });
     const work = listen<{ id: string; folder: string }>("workspace", (e) =>
       setWorkspace((old) => ({ ...old, [e.payload.id]: e.payload.folder })),
@@ -1857,7 +1908,7 @@ function App() {
               >
                 <I size={18} />
                 {n}
-                {k === 1 && <em>{queue.length}</em>}
+                {k === 1 && <em>{batches.length}</em>}
               </button>
             </React.Fragment>
           );
@@ -1866,8 +1917,8 @@ function App() {
 
       </aside>
       <div className="tabs">
-        <button aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
-          {nav[1]} · {queue.length}
+        <button className="queue-tab" aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
+          <Layers size={17} /> {nav[1]} <span className="tab-count">{batches.length}</span>
         </button>
         {visibleTabs.map(
           (batch) => {
@@ -1884,7 +1935,7 @@ function App() {
                     go(1);
                   }}
                 >
-                  <bdi>{j.repo}</bdi> · {jobs.length}
+                  <bdi>{j.repo}</bdi> <span className="tab-count">{jobs.length}</span>
                 </button>
               )
             );
@@ -2354,6 +2405,7 @@ function App() {
                   )}
                 </label>
               )}
+              {overview()}
               {!queue.length && <p>{t("الطابور فارغ", "Queue empty")}</p>}
               {queue
                 .filter((j) => !focus || focus === j.batch)
@@ -2614,12 +2666,12 @@ async function start() {
       progress?: Checkpoint[];
     };
     set({ queue, held: held || [], halted: !!halted });
-    for (const { id, file, done, size } of progress || []) {
+    for (const { id, file, done, size, estimate } of progress || []) {
       if (!Number.isSafeInteger(done) || done <= 0 ||
           !Number.isSafeInteger(size) || size < 0 || (size && done > size))
         continue;
       samples.set(id + ":" + file, {
-        id, file, done, size, state: "restored", rate: 0, wait: 0, at: 0,
+        id, file, done, size, estimate: Number.isSafeInteger(estimate) ? estimate : undefined, state: "restored", rate: 0, wait: 0, at: 0,
       });
     }
   }
@@ -2633,8 +2685,8 @@ async function start() {
   function snapshot(state: Store) {
     const ids = new Set(state.queue.map((job) => job.id));
     const progress: Checkpoint[] = [];
-    for (const { id, file, done, size } of samples.values()) {
-      if (done > 0 && ids.has(id)) progress.push({ id, file, done, size });
+    for (const { id, file, done, size, estimate } of samples.values()) {
+      if (done > 0 && ids.has(id)) progress.push({ id, file, done, size, estimate });
     }
     const body = JSON.stringify({
       queue: state.queue,

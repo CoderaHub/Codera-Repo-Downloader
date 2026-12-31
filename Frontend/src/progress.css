@@ -1,0 +1,45 @@
+
+/* Keep the queue overview identifiable even while a project is selected. */
+.app .tabs .queue-tab {
+  position: sticky; inset-inline-start: 0; z-index: 2;
+  border: 1px solid var(--accent); border-radius: 10px;
+  background: var(--surface); color: var(--accent);
+  box-shadow: 0 0 0 4px var(--bar); margin-inline-end: 6px;
+}
+.app .tabs .queue-tab[aria-pressed=true] {
+  background: var(--button-fill); color: white; border-color: transparent;
+}
+.tabs .tab-count {
+  display: inline-grid; place-items: center;
+  padding: 1px 7px; min-width: 21px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--soft); color: var(--accent);
+}
+.app .tabs .queue-tab .tab-count { background: var(--button-fill); color: white; }
+.app .tabs .queue-tab[aria-pressed=true] .tab-count { background: white; color: #342365; }
+.tabs button[aria-pressed=true]:not(.queue-tab) .tab-count { background: var(--surface); }
+.queue-summary {
+  background: var(--surface); border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--accent);
+  padding: 14px 18px; margin-block: 12px; border-radius: 14px;
+}
+.queue-summary .line { flex-wrap: wrap; }
+.queue-summary .line bdi { color: var(--accent); font-weight: 650; }
+.metrics .line progress { flex: 1; min-width: 55px; }
+.metrics progress { display: block; height: 10px; border-radius: 10px; overflow: hidden; margin-block: 9px; }
+.metrics progress::-webkit-progress-value { transition: width 300ms linear; }
+.metrics progress.forecast::-webkit-progress-value {
+  background: repeating-linear-gradient(115deg,transparent 0 7px,#ffffff26 7px 11px),var(--button-fill);
+}
+.metrics progress:indeterminate::-webkit-progress-bar {
+  background: var(--button-fill) no-repeat, var(--soft);
+  background-size: 38% 100%;
+  animation: stream-activity 1.6s ease-in-out infinite alternate;
+}
+@keyframes stream-activity { from {background-position: 0% 0} to {background-position: 100% 0} }
+.metrics .transfer-detail { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; color:var(--muted); font-size:13px; }
+.metrics .stats b { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  .metrics progress::-webkit-progress-value {transition: none}
+  .metrics progress:indeterminate::-webkit-progress-bar {animation: none}
+}
