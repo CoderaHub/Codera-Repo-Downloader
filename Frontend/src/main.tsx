@@ -2086,6 +2086,8 @@ function App() {
                 <i />
                 {packing
                   ? l("Finalizing", "جارٍ إنهاء الأرشفة", "Завершение")
+                  : !paused && !allowed.length && queue.some(j=>!held.includes(j.batch)&&(j.scheduled||0)>clock)
+                    ? l("Scheduled","مجدول","По расписанию")
                   : paused || (queue.length > 0 && !allowed.length)
                     ? l("Paused", "متوقف مؤقتًا", "Пауза")
                     : busy
@@ -2870,11 +2872,12 @@ async function start() {
   if (!raw) snapshot(store.getState());
 
   // Both Alt+F4 and the title-bar button request a normal window close.
-  // Unlisten before replaying it, so no force-destroy permission is needed.
+  // A reloaded WebView can leave older close listeners in the native window.
+  // Finish once, after the latest queue write, without dispatching a second request.
   const win = getCurrentWindow();
   let closing = false;
   async function guardClose() {
-    const unlisten = await win.onCloseRequested(async (event) => {
+    await win.onCloseRequested(async (event) => {
       event.preventDefault();
       if (closing) return;
       closing = true;
@@ -2896,13 +2899,11 @@ async function start() {
           return;
         }
       }
-      await unlisten();
       try {
-        await win.close();
+        await win.destroy();
       } catch (error) {
         closing = false;
         report(error);
-        await guardClose();
       }
     });
   }
