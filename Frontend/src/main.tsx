@@ -1,3 +1,5 @@
+import { useContextMenu, type Action } from "./ContextMenu";
+import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Catalog } from "./Catalog";
 import { Accounts } from "./Accounts";
 import Repository from "./Repository";
@@ -959,6 +961,71 @@ function App() {
     ChartNoAxesCombined,
     BookOpen,
   ];
+  // Tab visibility never mutates the scheduler or persisted download jobs.
+  const [hiddenTabs, hideTabs] = useState<string[]>([]);
+  const [alphabetic, sortSidebar] = useState(localStorage.sidebarOrder === "alpha");
+  const sidebar = (keys: number[]) => alphabetic
+    ? keys.sort((a, b) => nav[a].localeCompare(nav[b], i.language))
+    : keys;
+  const workspaceKeys = sidebar([0, 1, 2, 3, 10, 6, 7, 9, 8]);
+  const sidebarKeys = [...workspaceKeys, ...sidebar([4, 5])];
+  const visibleTabs = [...new Set([...batches, ...(focus ? [focus] : [])])]
+    .filter(id => !hiddenTabs.includes(id) || id === focus);
+  function showProject(id: string) {
+    hideTabs(prev => prev.filter(key => key !== id));
+    selectBatch(id);
+    go(1);
+  }
+  function closeTabs(ids: string[]) {
+    hideTabs(prev => [...new Set([...prev.filter(id => batches.includes(id)), ...ids.filter(id => batches.includes(id))])]);
+    if (ids.includes(focus)) navigate(1);
+  }
+  const context = useContextMenu(l, () => openMenu(false));
+  const hit = context.target;
+  const project = hit?.closest<HTMLElement>("[data-project]")?.dataset.project;
+  const actions: Action[] = [];
+  let heading = "";
+  if (hit?.closest("aside")) {
+    heading = t("مساحة العمل", "Workspace");
+    const order = (alpha: boolean) => {
+      localStorage.sidebarOrder = alpha ? "alpha" : "default";
+      sortSidebar(alpha);
+    };
+    actions.push(
+      [PanelLeft, l("Toggle sidebar","طي أو توسيع الشريط","Боковая панель"), () => {
+        localStorage.fold = fold ? "0" : "1"; collapse(!fold);
+      }],
+      [ArrowDownAZ, l("Sort alphabetically","ترتيب أبجدي","По алфавиту"), () => order(true), alphabetic],
+      [RotateCcw, l("Restore default order","استعادة الترتيب الافتراضي","Исходный порядок"), () => order(false), !alphabetic]
+    );
+  } else if (project && (batches.includes(project) || focus === project)) {
+    const jobs = queue.filter(j => j.batch === project);
+    heading = jobs[0]?.repo || rows.find(h => h.job.batch === project)?.job.repo || nav[1];
+    actions.push([FolderOpen, l("Open project tab","فتح تبويب المشروع","Открыть вкладку проекта"), () => showProject(project)]);
+    if (jobs.length) actions.push([
+      held.includes(project) ? Play : Pause,
+      held.includes(project) ? l("Resume project","استئناف المشروع","Продолжить проект") :
+        l("Pause project","إيقاف المشروع مؤقتًا","Приостановить проект"),
+      () => hold(project), paused || jobs.some(j => finalizing[j.id])
+    ]);
+    if (hit?.closest(".tabs")) {
+      const others = visibleTabs.filter(id => id !== project);
+      actions.push(
+        [X, l("Close tab","إغلاق التبويب","Закрыть вкладку"), () => closeTabs([project])],
+        [ListX, l("Close other tabs","إغلاق التبويبات الأخرى","Закрыть остальные вкладки"),
+          () => { closeTabs(others); showProject(project); }, !others.length]
+      );
+    }
+  } else if (hit?.closest(".tabs")) {
+    heading = nav[1];
+    actions.push(
+      [Plus, nav[0], add],
+      [Layers, l("Show all projects","عرض كل المشاريع","Все проекты"), () => navigate(1)],
+      [ListX, l("Close project tabs","إغلاق تبويبات المشاريع","Закрыть вкладки проектов"), () => closeTabs(visibleTabs), !visibleTabs.length],
+      [RotateCcw, l("Restore hidden tabs","استعادة التبويبات المخفية","Вернуть скрытые вкладки"),
+        () => hideTabs([]), !batches.some(id => hiddenTabs.includes(id))]
+    );
+  }
   const modes = [
     t("آخر مستقر · جميع الملفات", "Latest stable · all assets"),
     t("آخر مستقر · ملفات محددة", "Latest stable · selective"),
@@ -1647,7 +1714,9 @@ function App() {
       className={(dark ? "app dark" : "app") + (fold ? " folded" : "")}
       style={gradient.style}
       data-gradient={gradient.choice.id}
+      onContextMenu={context.open}
     >
+      {context.render(actions, heading, note)}
       <dialog ref={info} className="about">
         <img src="/archivist.png" width="112" alt="" />
         <h2>GitHub Release Archivist</h2>
@@ -1773,12 +1842,12 @@ function App() {
             </svg>
           </button>
         </div>
-        {[0, 1, 2, 3, 10, 6, 7, 9, 8, 4, 5].map((k) => {
+        {sidebarKeys.map((k, position) => {
           const n = nav[k];
           const I = icons[k];
           return (
             <React.Fragment key={k}>
-              {k === 4 && <small>{t("التفضيلات", "Preferences")}</small>}
+              {position === workspaceKeys.length && <small>{t("التفضيلات", "Preferences")}</small>}
               <button
                 title={n}
                 aria-label={n}
@@ -1800,7 +1869,7 @@ function App() {
         <button aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
           {nav[1]} · {queue.length}
         </button>
-        {Array.from(new Set([...batches, ...(focus ? [focus] : [])])).map(
+        {visibleTabs.map(
           (batch) => {
             const jobs = queue.filter((j) => j.batch === batch),
               j = jobs[0] || rows.find((h) => h.job.batch === batch)?.job;
@@ -1808,6 +1877,7 @@ function App() {
               j && (
                 <button
                   key={batch}
+                  data-project={batch}
                   aria-pressed={focus === batch && tab === 1}
                   onClick={() => {
                     selectBatch(batch);
@@ -2288,7 +2358,7 @@ function App() {
               {queue
                 .filter((j) => !focus || focus === j.batch)
                 .map((j) => (
-                  <article key={j.id}>
+                  <article key={j.id} data-project={j.batch}>
                     <div className="line">
                       <strong>{j.name}</strong>
                       <em>
