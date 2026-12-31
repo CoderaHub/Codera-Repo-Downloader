@@ -249,4 +249,68 @@ mod tests {
         assert_eq!(server.join().unwrap().len(), 1);
         Ok(())
     }
+
+    // Simulate codeload ignoring Range and returning a complete, chunked ZIP.
+    // A local snapshot may be supplied for a full-scale offline replay.
+    #[tokio::test]
+    async fn chunked_snapshot_replaces_partial_and_counts_each_byte_once() -> Result<()> {
+        let root = new_dir(&std::env::temp_dir(), "snapshot-replay")?;
+        let sample = match std::env::var_os("ARCHIVIST_TEST_SOURCE_ZIP") {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let path = root.join("input.zip");
+                let mut zip = zip::ZipWriter::new(fs::File::create_new(&path)?);
+                zip.start_file("models/example.gz", zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Stored))?;
+                zip.write_all(&vec![17u8; 1024 * 1024])?;
+                zip.finish()?;
+                path
+            }
+        };
+        let (length, expected) = hash(fs::File::open(&sample)?)?;
+        let mut input = fs::File::open(sample)?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let asset = Asset {
+            name: "Source.zip".into(),
+            url: format!("http://{}/snapshot", listener.local_addr()?),
+            size: 0,
+            source: true,
+            selected: true,
+            digest: String::new(),
+        };
+        fs::write(root.join(".Source.zip.partial"), b"stale")?;
+        let validator = root.join(format!(".{}.validator.partial", hex_digest(Sha256::digest(asset.name.as_bytes()))));
+        fs::write(&validator, "\"old\"")?;
+        let server = std::thread::spawn(move || -> std::io::Result<String> {
+            let (mut socket, _) = listener.accept()?;
+            let mut req = [0; 4096];
+            let n = socket.read(&mut req)?;
+            write!(socket, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")?;
+            let mut buffer = vec![0u8; 128 * 1024];
+            loop {
+                let count = input.read(&mut buffer)?;
+                write!(socket, "{count:x}\r\n")?;
+                socket.write_all(&buffer[..count])?;
+                socket.write_all(b"\r\n")?;
+                if count == 0 { break; }
+            }
+            Ok(String::from_utf8_lossy(&req[..n]).to_lowercase())
+        });
+        let output = root.join("Source.zip");
+        let client = Client::builder().no_proxy().build()?;
+        let mut completed = 0;
+        let got = transfer(&client, &asset, &output, 6, 0, |state, n, total, _, _| {
+            assert!(n <= length);
+            if state == "done" {
+                assert_eq!((n, total), (length, length));
+                completed += 1;
+            }
+        }).await?;
+        assert!(server.join().unwrap()?.contains("range: bytes=5-"));
+        assert_eq!((completed, got), (1, expected));
+        assert!(!validator.exists() && !root.join(".Source.zip.partial").exists());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
 }
