@@ -271,7 +271,7 @@ async fn post(client_id: String, refresh: String) -> Reply {
     // Failure after transmitting the request is ambiguous, even on a 5xx.
     let Ok(c) = reqwest::Client::builder()
         .user_agent(concat!(
-            "GitHub-Release-Archivist/",
+            "Codera-Repo-Downloader/",
             env!("CARGO_PKG_VERSION")
         ))
         .redirect(reqwest::redirect::Policy::none())

@@ -71,7 +71,7 @@ export function TitleBar({
             draggable={false}
           />
         </span>
-        GitHub Release Archivist{" "}
+        Codera Repo Downloader{" "}
         <button className="version" onClick={about}>
           v{import.meta.env.VITE_APP_VERSION}
         </button>

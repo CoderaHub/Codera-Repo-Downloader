@@ -1829,7 +1829,7 @@ function App() {
       {context.render(actions, heading, note)}
       <dialog ref={info} className="about">
         <img src="/archivist.png" width="112" alt="" />
-        <h2>GitHub Release Archivist</h2>
+        <h2>Codera Repo Downloader</h2>
         <p dir="ltr">v{import.meta.env.VITE_APP_VERSION} Build {import.meta.env.VITE_APP_BUILD}</p>
         <p>
           {l(
@@ -2005,7 +2005,7 @@ function App() {
             <div className="landing">
               <img src="/archivist.png" alt="" draggable={false} />
               <h1 dir="ltr">
-                GitHub Release Archivist <span>v{import.meta.env.VITE_APP_VERSION}</span>
+                Codera Repo Downloader <span>v{import.meta.env.VITE_APP_VERSION}</span>
               </h1>
               <p>
                 {l(

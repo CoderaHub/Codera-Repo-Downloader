@@ -598,7 +598,7 @@ pub async fn limits(refresh: bool) -> Result<Value, String> {
 
 fn session_client() -> Result<Client> {
     Ok(Client::builder()
-        .user_agent(concat!("GitHub-Release-Archivist/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Codera-Repo-Downloader/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()?)

@@ -49,7 +49,7 @@ pub fn configure() {
 }
 
 pub fn startup_error(error: impl std::fmt::Display) -> ! {
-    let text=format!("GitHub Release Archivist could not start. Check disk space and access to local app data.\nتعذر التشغيل. تحقق من مساحة القرص وصلاحيات مجلد بيانات التطبيق.\nНе удалось запустить приложение. Проверьте место на диске и права доступа.\n\n{error}");
+    let text=format!("Codera Repo Downloader could not start. Check disk space and access to local app data.\nتعذر التشغيل. تحقق من مساحة القرص وصلاحيات مجلد بيانات التطبيق.\nНе удалось запустить приложение. Проверьте место на диске и права доступа.\n\n{error}");
     eprintln!("{text}");
     if env::args_os().len() == 1 {
         #[link(name = "user32")]
@@ -62,7 +62,7 @@ pub fn startup_error(error: impl std::fmt::Display) -> ! {
             ) -> i32;
         }
         let msg: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-        let title: Vec<u16> = "GitHub Release Archivist"
+        let title: Vec<u16> = "Codera Repo Downloader"
             .encode_utf16()
             .chain(Some(0))
             .collect();

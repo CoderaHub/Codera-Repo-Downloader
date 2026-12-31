@@ -37,7 +37,7 @@ pub fn watch_notify(window: tauri::WebviewWindow, message: String) -> Result<(),
         uFlags: NIF_ICON | NIF_INFO,
         hIcon: unsafe { LoadIconW(std::ptr::null_mut(), IDI_INFORMATION) },
         dwInfoFlags: NIIF_INFO | NIIF_RESPECT_QUIET_TIME,
-        szInfoTitle: wide("GitHub Release Archivist"),
+        szInfoTitle: wide("Codera Repo Downloader"),
         szInfo: wide(&message),
         ..Default::default()
     };
@@ -141,7 +141,7 @@ async fn request(mut url: Url, method: reqwest::Method) -> Result<reqwest::Respo
             "Non-public destination"
         );
         let c = Client::builder()
-            .user_agent(concat!("GitHub-Release-Archivist/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Codera-Repo-Downloader/", env!("CARGO_PKG_VERSION")))
             .https_only(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())

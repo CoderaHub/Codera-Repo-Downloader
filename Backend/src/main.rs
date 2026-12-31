@@ -62,7 +62,7 @@ fn repository(input: &str) -> Result<String> {
 }
 fn client() -> Result<Client> {
     Ok(Client::builder()
-        .user_agent(concat!("GitHub-Release-Archivist/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Codera-Repo-Downloader/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(25))
         .redirect(reqwest::redirect::Policy::custom(|a| {

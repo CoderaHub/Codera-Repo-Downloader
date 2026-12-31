@@ -16,7 +16,7 @@ if($metadata.channel){
  $display="$version $($metadata.channel)"
  $version="$version-alpha.$([int]$Matches[1])"
 }
-$product = "GitHub Release Archivist v$display"
+$product = "Codera Repo Downloader v$display"
 
 # Match only this package. Keep lockfile formatting and all dependency versions intact.
 $updates = @{}

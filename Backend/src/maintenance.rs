@@ -48,7 +48,7 @@ pub async fn audit_library(app: tauri::AppHandle) -> Result<Value, String> {
 }
 fn page(rows: &[Value]) -> String {
     let mut html = String::from(
-        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>Archive inventory</title><style>body{margin:5% auto;max-width:960px;padding:1em;background:#101323;color:#e0e3fb;font:16px system-ui}input,details{background:#1a2035;color:inherit;padding:1em;border-radius:12px;border:1px solid #363958;margin:12px auto;overflow-wrap:anywhere}summary{color:#b0a4ff;cursor:pointer;font-weight:600}input{width:96%}small{color:#9ab8d9}</style><h1>GitHub Release Archivist</h1><input type="search" placeholder="Filter releases, paths and fingerprints" aria-label="Search"><main>"#,
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>Archive inventory</title><style>body{margin:5% auto;max-width:960px;padding:1em;background:#101323;color:#e0e3fb;font:16px system-ui}input,details{background:#1a2035;color:inherit;padding:1em;border-radius:12px;border:1px solid #363958;margin:12px auto;overflow-wrap:anywhere}summary{color:#b0a4ff;cursor:pointer;font-weight:600}input{width:96%}small{color:#9ab8d9}</style><h1>Codera Repo Downloader</h1><input type="search" placeholder="Filter releases, paths and fingerprints" aria-label="Search"><main>"#,
     );
     for row in rows {
         let job = &row["job"];
