@@ -18,7 +18,8 @@ import {
 } from "./navigation";
 import { TransferView, type TransferItem } from "./TransferView";
 import { ProjectTabs } from "./ProjectTabs";
-import { useContextMenu, type Action } from "./ContextMenu";
+import { Files, PencilLine, Eye, CircleQuestionMark, LogOut, Info, SunMoon } from "lucide-react";
+import { useContextMenu, editActions, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Catalog } from "./Catalog";
 import { Accounts } from "./Accounts";
@@ -651,6 +652,12 @@ function App() {
   useEffect(() => {
     void invoke("smart_launch").then(target => { if (target) go(2) });
   }, []);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [section, setSection] = useState(-1);
+  const [editor, setEditor] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (!menu) setEditor(null);
+  }, [menu]);
   function navigate(k: number) {
     openMenu(false);
     selectBatch("");
@@ -667,7 +674,7 @@ function App() {
     if (!menu) return;
     const close = () => openMenu(false);
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") { close(); menuTrigger.current?.focus(); }
     };
     document.addEventListener("click", close);
     document.addEventListener("keydown", key);
@@ -1142,6 +1149,27 @@ function App() {
     if (ids.includes(focus)) navigate(1);
   }
   const context = useContextMenu(l, () => openMenu(false));
+  const menuGroups: [Action[0], string, Action[]][] = menu ? [
+    [Files, l("File", "ملف", "Файл"), [
+      [FileUp, nav[0], () => navigate(0)],
+      [Settings, nav[5], () => navigate(5)],
+      [LogOut, l("Exit", "خروج", "Выход"), () => void getCurrentWindow().close()],
+    ]],
+    [PencilLine, l("Edit", "تحرير", "Правка"), editor?.isConnected
+      ? editActions(editor, l, note) : editActions(null, l, note)],
+    [Eye, l("View", "عرض", "Вид"), [
+      [House, l("Home", "الرئيسية", "Главная"), () => navigate(-1)],
+      [PanelLeft, toggleSidebarLabel, () => {
+        localStorage.fold = fold ? "0" : "1"; collapse(!fold);
+      }],
+      [SunMoon, dark ? l("Light Theme", "المظهر الفاتح", "Светлая тема")
+        : l("Dark Theme", "المظهر الداكن", "Тёмная тема"), () => set({ dark: !dark })],
+    ]],
+    [CircleQuestionMark, l("Help", "مساعدة", "Справка"), [
+      [BookOpen, nav[11], () => navigate(11)],
+      [Info, l("Information", "معلومات البرنامج", "О программе"), () => info.current?.showModal()],
+    ]],
+  ] : [];
   const hit = context.target;
   const project = hit?.closest<HTMLElement>("[data-project]")?.dataset.project;
   const actions: Action[] = [];
@@ -2002,7 +2030,15 @@ function App() {
           >
             <House size={20} />
           </button>
-          <button aria-expanded={menu} onClick={() => openMenu(!menu)}>
+          <button ref={menuTrigger} aria-expanded={menu}
+            onMouseDown={e => { if (e.button === 0) e.preventDefault(); }}
+            onClick={() => {
+              const field = document.activeElement;
+              setEditor((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+                && field.selectionStart !== null && !field.disabled ? field : null);
+              setSection(-1);
+              openMenu(!menu);
+            }}>
             <Menu size={17} />
             {l("Menu", "القائمة", "Меню")}
           </button>
@@ -2033,20 +2069,25 @@ function App() {
             </svg>
           </button>
           {menu && (
-            <div className="popup">
-              {nav.map((name, k) => (
-                <button key={k} onClick={() => navigate(k)}>
-                  {name}
-                </button>
+            <div className="popup app-menu" onBlur={e => {
+              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) openMenu(false);
+            }}>
+              {menuGroups.map(([Icon, label, items], index) => (
+                <div key={index}>
+                  <button aria-expanded={section === index}
+                    onClick={() => setSection(section === index ? -1 : index)}>
+                    <Icon size={17} />{label}<ChevronDown size={15} />
+                  </button>
+                  {section === index && <div className="menu-actions">
+                    {index === 1 && !editor?.isConnected && <small>{l("Focus a text field to edit.", "اختر حقل نص أولًا للتحرير.", "Выберите текстовое поле.")}</small>}
+                    {items.map(([Symbol, title, run, disabled]) => (
+                      <button key={title} disabled={disabled} onClick={() => { openMenu(false); run(); }}>
+                        <Symbol size={16} />{title}
+                      </button>
+                    ))}
+                  </div>}
+                </div>
               ))}
-              <button
-                onClick={() => {
-                  openMenu(false);
-                  info.current?.showModal();
-                }}
-              >
-                {l("Information", "معلومات", "О программе")}
-              </button>
             </div>
           )}
         </div>

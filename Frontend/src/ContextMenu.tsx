@@ -7,6 +7,29 @@ type Label = (en: string, ar: string, ru: string) => string;
 export type Action = [LucideIcon, string, () => void, boolean?];
 type Position = { x: number; y: number; target: HTMLElement; dialog: HTMLDialogElement | null };
 
+export function editActions(field: HTMLInputElement | HTMLTextAreaElement | null, l: Label, notify: (message: string) => void): Action[] {
+  if (!field) return [
+    [Scissors, l("Cut","قص","Вырезать"), () => {}, true],
+    [Copy, l("Copy","نسخ","Копировать"), () => {}, true],
+    [Clipboard, l("Paste","لصق","Вставить"), () => {}, true],
+    [TextSelect, l("Select all","تحديد الكل","Выделить всё"), () => {}, true],
+  ];
+  const start = field.selectionStart ?? 0, end = field.selectionEnd ?? start;
+  const select = () => { field.focus(); field.setSelectionRange(start, end); };
+  const secret = field.type === "password";
+  return [
+    [Scissors, l("Cut","قص","Вырезать"), () => { select(); document.execCommand("cut"); }, secret || field.readOnly || start === end],
+    [Copy, l("Copy","نسخ","Копировать"), () => { select(); document.execCommand("copy"); }, secret || start === end],
+    [Clipboard, l("Paste","لصق","Вставить"), async () => {
+      try {
+        const value = await navigator.clipboard.readText();
+        if (field.isConnected && value) { select(); document.execCommand("insertText", false, value); }
+      } catch { notify(l("Use Ctrl+V to paste","استخدم Ctrl+V للصق","Вставьте с помощью Ctrl+V")); }
+    }, field.readOnly],
+    [TextSelect, l("Select all","تحديد الكل","Выделить всё"), () => { field.focus(); field.select(); }],
+  ];
+}
+
 export function useContextMenu(l: Label, dismiss: () => void) {
   const [pos, setPos] = useState<Position>();
   const ref = useRef<HTMLDivElement>(null);
@@ -69,21 +92,8 @@ export function useContextMenu(l: Label, dismiss: () => void) {
     const field = pos.target;
     if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
         && field.selectionStart !== null && !field.disabled) {
-      const start = field.selectionStart, end = field.selectionEnd ?? start;
-      const select = () => { field.focus(); field.setSelectionRange(start, end); };
-      const secret = field.type === "password";
       heading = l("Edit", "تحرير", "Правка");
-      actions = [
-        [Scissors, l("Cut","قص","Вырезать"), () => { select(); document.execCommand("cut"); }, secret || field.readOnly || start === end],
-        [Copy, l("Copy","نسخ","Копировать"), () => { select(); document.execCommand("copy"); }, secret || start === end],
-        [Clipboard, l("Paste","لصق","Вставить"), async () => {
-          try {
-            const value = await navigator.clipboard.readText();
-            if (field.isConnected && value) { select(); document.execCommand("insertText", false, value); }
-          } catch { notify(l("Use Ctrl+V to paste","استخدم Ctrl+V للصق","Вставьте с помощью Ctrl+V")); }
-        }, field.readOnly],
-        [TextSelect, l("Select all","تحديد الكل","Выделить всё"), () => { field.focus(); field.select(); }],
-      ];
+      actions = editActions(field, l, notify);
     }
     if (!actions.length) return null;
     const menu = <div className="context-actions" role="menu" aria-label={heading} ref={ref}

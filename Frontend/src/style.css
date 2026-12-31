@@ -977,3 +977,12 @@ main>[hidden]{display:none}
 }
 .remove-context bdi { min-width: 0; }
 .remove-actions button { white-space: normal; height: auto; min-height: 42px; justify-content: center; }
+
+.tools .app-menu { top: calc(100% + 4px); width: min(284px, 90vw); }
+.tools .app-menu button { min-height: 36px; height: auto; text-align: start; gap: 10px; }
+.app .app-menu button svg.lucide { stroke-width: 2; flex: none; }
+.app-menu button[aria-expanded=true] { background: var(--soft); color: var(--accent); }
+.app-menu button svg:last-child:not(:first-child) { margin-inline-start: auto; }
+.app-menu button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.menu-actions { margin: 4px 0 6px; margin-inline-start: 18px; padding-inline-start: 6px; border-inline-start: 1px solid var(--line); }
+.menu-actions small { display: block; padding: 8px; }
