@@ -6,16 +6,16 @@ import {
 } from "lucide-react";
 import "./Guide.css";
 
-const icons = [FolderDown, Layers, Library, History, Archive, Settings, Database, Bell, UserRound, Terminal, ChartColumn, BookOpen, Globe, History, ChartColumn, Settings];
+const icons = [FolderDown, Layers, Library, History, Archive, Settings, Database, Bell, UserRound, Terminal, ChartColumn, BookOpen, Globe, History, ChartColumn, Settings, Bell];
 type Translate = (en: string, ar: string, ru: string) => string;
 
 function instructions(t: Translate): Record<number, string[]> {
   return {
     12: [
       t(
-        "Search Models, Datasets or Spaces, then analyze a branch or tag to pin its exact commit SHA. The repository card opens as plain text. Check individual files or filter and press Only matching. Hidden selections must be cleared or brought back into view before queueing.",
-        "ابحث في النماذج أو البيانات أو المساحات ثم حلّل فرعًا أو وسمًا لتثبيت معرّف الالتزام الكامل (SHA). تُعرض بطاقة المستودع كنص عادي. حدّد الملفات يدويًا أو صفّها واضغط «المطابق فقط»، مع إلزامية إظهار أو مسح أي اختيار مخفي قبل الإضافة للطابور.",
-        "Найдите модели, датасеты или Spaces и проанализируйте ветку или тег, чтобы закрепить точный коммит (SHA). Карточка открывается как обычный текст. Отмечайте файлы вручную или через «Только совпадения»; скрытый выбор нужно показать или очистить перед запуском.",
+        "Use the three explorer tabs (Models, Datasets, Spaces) to search Hugging Face, then analyze a branch or tag to pin its exact commit SHA. The repository card opens as plain text. Check individual files or filter and press Only matching. Hidden selections must be cleared or brought back into view before queueing. For tracking branch/tag updates, use the dedicated Hugging Face Watchlist in the sidebar.",
+        "استخدم تبويبات المستكشف الثلاثة (النماذج، البيانات، المساحات) للبحث في Hugging Face ثم حلّل فرعًا أو وسمًا لتثبيت معرّف الالتزام الكامل (SHA). تُعرض بطاقة المستودع كنص عادي. حدّد الملفات يدويًا أو صفّها واضغط «المطابق فقط»، مع إلزامية إظهار أو مسح أي اختيار مخفي قبل الإضافة للطابور. ولمتابعة تحديثات الفروع والوسوم استخدم صفحة «متابعة Hugging Face» المستقلة في البار الأيسر.",
+        "Используйте три вкладки (Модели, Данные, Пространства) для поиска на Hugging Face и анализируйте ветку или тег, чтобы закрепить точный коммит (SHA). Карточка открывается как обычный текст. Отмечайте файлы вручную или через «Только совпадения». Для отслеживания обновлений используйте отдельный раздел «Наблюдение Hugging Face» в боковой панели.",
       ),
       t(
         "Choose one of four folder layouts (with live destination preview before download): Project Folder (new default: contents directly inside <dir>/<project>/), Owner / Project, Separate Revisions (full ID, 12-char short ID, or branch/tag + short ID with automatic collision extension), or Legacy Layout. Enable Use selected folder directly to add zero wrapper folders and prevent duplicate project nesting.",
@@ -228,21 +228,38 @@ function instructions(t: Translate): Record<number, string[]> {
         "Снимок исходников загружает Source.zip или выбранные пути с проверкой Git blob и source.json. Локальные страницы сохраняют index.html, releases.html и pages.json.",
       ),
     ],
+    16: [
+      t(
+        "Dedicated Hugging Face Watchlist located directly under the Hugging Face section in the left sidebar (separate from GitHub Watchlist). Analyze any model, dataset or Space in Hub Explorer and click Watch to track its branch or tag here.",
+        "صفحة «متابعة Hugging Face» المستقلة الموجودة مباشرةً تحت قسم Hugging Face في البار الأيسر (منفصلة تمامًا عن متابعة GitHub). حلّل أي نموذج أو بيانات أو مساحة في مستكشف المنصة واضغط «متابعة» لإضافتها هنا.",
+        "Отдельный раздел «Наблюдение Hugging Face» прямо под секцией Hugging Face в боковой панели (полностью отделён от наблюдения GitHub). Проанализируйте модель, датасет или Space в обзоре Hub и нажмите «Следить».",
+      ),
+      t(
+        "Run manual checks (Check updates) or pick a periodic interval (15, 30, 60 or 180 minutes) while the app is open. Click Open on any entry to jump straight into Hub Explorer with that repository and revision loaded.",
+        "شغّل الفحص يدويًا (فحص التحديثات) أو اختر فترة فحص دورية (15 أو 30 أو 60 أو 180 دقيقة) أثناء تشغيل التطبيق. انقر «فتح» بجوار أي عنصر للانتقال مباشرةً إلى مستكشف المنصة مع تحميل المستودع والمراجعة.",
+        "Запускайте проверку вручную или по интервалу (15, 30, 60 или 180 мин.) при открытом приложении. Кнопка «Открыть» сразу загружает выбранный репозиторий в обзоре Hub.",
+      ),
+      t(
+        "Enable Auto-update (safe only) per repository to opt in explicitly. Deduplication prevents repeated notifications or queued jobs for the same commit SHA; conflicts, local edits or uncertain changes always trigger Review required instead of overwriting files.",
+        "فعّل «تحديث تلقائي (آمن فقط)» بشكل صريح لكل مستودع عند الرغبة. يمنع نظام عدم التكرار تكرار الإشعارات أو المهام لنفس معرّف SHA، بينما تعرض التعارضات والتعديلات المحلية حالة «يتطلب مراجعة» دون الكتابة فوق ملفاتك.",
+        "При необходимости включите безопасное автообновление для конкретного репозитория. Защита от дубликатов исключает повторные уведомления и задачи для того же SHA, а конфликты и локальные правки помечаются как требующие проверки.",
+      ),
+    ],
     7: [
       t(
-        "Track GitHub releases, Hugging Face branches/tags and public HTTPS websites (ETag or Last-Modified required, optional regex filter, 2 GiB cap, SHA-256 and single-file extraction from Zip or tar.gz).",
-        "تابع إصدارات GitHub وفروع/وسوم Hugging Face والمواقع العامة عبر HTTPS (يتطلب ETag أو Last-Modified مع مرشّح اختياري وحد 2 GiB وتحقق SHA-256 واستخراج ملف واحد من Zip أو tar.gz).",
-        "Отслеживайте релизы GitHub, ветки/теги Hugging Face и публичные HTTPS-сайты (ETag/Last-Modified, фильтр, лимит 2 GiB, SHA-256 и извлечение одного файла из Zip/tar.gz).",
+        "Dedicated GitHub Watchlist under the GitHub section in the left sidebar. Track GitHub releases and public HTTPS websites (ETag or Last-Modified required, optional regex filter, 2 GiB cap, SHA-256 verification and single-file extraction from Zip or tar.gz). Note: Hugging Face models, datasets and Spaces are tracked in their own Watchlist under Hugging Face.",
+        "صفحة «متابعة GitHub» المستقلة تحت قسم GitHub في البار الأيسر. تتابع إصدارات GitHub والمواقع العامة عبر HTTPS (يتطلب ETag أو Last-Modified مع مرشّح اختياري وحد 2 GiB وتحقق SHA-256 واستخراج ملف واحد من Zip أو tar.gz). ملاحظة: تُتابَع نماذج وبيانات ومساحات Hugging Face في صفحة متابعة مستقلة تحت قسم Hugging Face.",
+        "Отдельный раздел «Наблюдение GitHub» под секцией GitHub в боковой панели. Отслеживает релизы GitHub и публичные HTTPS-сайты (ETag/Last-Modified, фильтр, лимит 2 GiB, SHA-256 и извлечение одного файла из Zip/tar.gz). Модели, датасеты и Spaces Hugging Face отслеживаются в отдельном разделе под Hugging Face.",
       ),
       t(
-        "Run manual checks or daily, weekly or monthly schedules while the app is open (missed checks catch up on launch). Notifications are separated from opt-in per-project auto-update.",
-        "شغّل الفحص يدويًا أو وفق جدول يومي أو أسبوعي أو شهري أثناء تشغيل التطبيق (تُستدرك المواعيد الفائتة عند الفتح). تُفصل الإشعارات عن التحديث التلقائي الاختياري لكل مشروع.",
-        "Запускайте проверки вручную или по расписанию при открытом приложении (пропущенные выполняются при запуске). Уведомления отделены от добровольного автообновления.",
+        "Run manual checks or daily, weekly or monthly schedules while the app is open (missed checks catch up on launch). Notifications are separated from opt-in per-project automatic downloads.",
+        "شغّل الفحص يدويًا أو وفق جدول يومي أو أسبوعي أو شهري أثناء تشغيل التطبيق (تُستدرك المواعيد الفائتة عند الفتح). تُفصل الإشعارات عن التنزيل التلقائي الاختياري لكل مشروع.",
+        "Запускайте проверки вручную или по расписанию при открытом приложении (пропущенные выполняются при запуске). Уведомления отделены от добровольной автозагрузки.",
       ),
       t(
-        "Deduplication prevents repeating notifications or jobs for the same revision; conflicts and local edits always require manual review. Compare commits, mark favorites, ignore tags, review retention deletions and export CSV.",
-        "يمنع نظام عدم التكرار إرسال إشعارات أو مهام مكررة لنفس المراجعة، وتتطلب التعارضات والتعديلات المحلية مراجعة يدوية دائمًا. قارن التعديلات، وحدّد المفضلة، وتجاهل الوسوم، وراجع الحذف وفق سياسة الاحتفاظ وصدّر CSV.",
-        "Защита от дубликатов исключает повторные задачи для одной ревизии; конфликты и локальные правки требуют ручной проверки. Сравнивайте коммиты, отмечайте избранное и экспортируйте CSV.",
+        "Compare commits between releases, mark favorites, ignore specific tags, review retention deletions before permanent removal and export watchlist status to CSV.",
+        "قارن التعديلات (Commits) بين الإصدارات، وحدّد المفضلة، وتجاهل وسومًا محددة، وراجع الحذف وفق سياسة الاحتفاظ قبل الإزالة النهائية، وصدّر حالة المتابعة إلى CSV.",
+        "Сравнивайте коммиты между релизами, отмечайте избранное, пропускайте теги, проверяйте удаления по политике хранения и экспортируйте статус в CSV.",
       ),
     ],
     8: [
@@ -310,9 +327,10 @@ export default function Guide({ navigate, labels }: { navigate: (k: number) => v
   const steps = instructions(t);
   const terms = normalize(search.trim()).split(/\s+/);
   const groups = [
-    { title: t("Download", "التنزيل", "Загрузка"), ids: [0,12,4,1] },
-    { title: t("Manage", "الإدارة", "Управление"), ids: [2,3,7,10,13,14] },
-    { title: t("Configure", "أدوات وخيارات", "Инструменты"), ids: [6,8,9,5,15] },
+    { title: t("Workspace", "مساحة العمل", "Рабочая область"), ids: [0, 1, 2, 3, 10, 13, 14] },
+    { title: "GitHub", ids: [6, 7, 9] },
+    { title: "Hugging Face", ids: [12, 16] },
+    { title: t("Preferences", "التفضيلات", "Параметры"), ids: [4, 5, 8, 15] },
   ].map(group => ({
     ...group,
     ids: group.ids.filter(id => {

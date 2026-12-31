@@ -119,14 +119,15 @@
 .guide-topics::before { inset-inline: 0 15px; }
 .guide-topics button {
   position: relative;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   border-radius: 10px;
   min-height: 43px;
-  padding: 7px;
+  padding: 7px 12px;
   gap: 6px;
   font-size: 13px;
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 .guide-topics svg { flex-shrink: 0; color: var(--accent); }
 .guide-topics button[aria-pressed="true"] {

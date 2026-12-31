@@ -1,14 +1,14 @@
 # Codera Repo Downloader — Multilingual User Guide
 
-**Version:** `v0.0.3 · Build 26123101` · **Format:** Modular GitHub Flavored Markdown
+**Version:** `v0.0.4 · Build 26123102` · **Format:** Modular GitHub Flavored Markdown
 
-Choose your preferred language below. Every language edition contains the exact same 3 sections and 15 topic files mirroring the in-app **Mind Map** User Guide.
+Organized strictly by the app's **4 real sidebar sections** (**Workspace**, **GitHub**, **Hugging Face**, **Preferences**) and **16 distinct topics** — including separate **GitHub Watchlist** and **Hugging Face Watchlist** guides.
 
 | Language | Directory | Topics | Open Guide |
 |:---|:---:|:---:|:---:|
-| **العربية (Arabic)** | `ar/` | `15` | [فتح الدليل العربي](ar/README.md) |
-| **English** | `en/` | `15` | [Open English Guide](en/README.md) |
-| **Русский (Russian)** | `ru/` | `15` | [Открыть руководство](ru/README.md) |
+| **العربية (Arabic)** | `ar/` | `16` | [فتح الدليل العربي](ar/README.md) |
+| **English** | `en/` | `16` | [Open English Guide](en/README.md) |
+| **Русский (Russian)** | `ru/` | `16` | [Открыть руководство](ru/README.md) |
 
 ---
 
@@ -16,21 +16,22 @@ Choose your preferred language below. Every language edition contains the exact 
 
 | Section | العربية | English | Русский |
 |:---|:---|:---|:---|
-| Download | [تنزيل جديد](ar/01-Download/01-New-Download.md) | [New Download](en/01-Download/01-New-Download.md) | [Новая загрузка](ru/01-Download/01-New-Download.md) |
-| Download | [مستكشف المنصة (Hub Explorer)](ar/01-Download/02-Hub-Explorer.md) | [Hub Explorer](en/01-Download/02-Hub-Explorer.md) | [Обзор Hub (Hub Explorer)](ru/01-Download/02-Hub-Explorer.md) |
-| Download | [القوالب (Presets)](ar/01-Download/03-Presets.md) | [Presets](en/01-Download/03-Presets.md) | [Профили (Presets)](ru/01-Download/03-Presets.md) |
-| Download | [قائمة الانتظار (Queue)](ar/01-Download/04-Queue.md) | [Queue](en/01-Download/04-Queue.md) | [Очередь (Queue)](ru/01-Download/04-Queue.md) |
-| Manage | [المكتبة (Library)](ar/02-Manage/01-Library.md) | [Library](en/02-Manage/01-Library.md) | [Библиотека (Library)](ru/02-Manage/01-Library.md) |
-| Manage | [السجل (History)](ar/02-Manage/02-History.md) | [History](en/02-Manage/02-History.md) | [История (History)](ru/02-Manage/02-History.md) |
-| Manage | [المتابعة (Watchlist)](ar/02-Manage/03-Watchlist.md) | [Watchlist](en/02-Manage/03-Watchlist.md) | [Наблюдение (Watchlist)](ru/02-Manage/03-Watchlist.md) |
-| Manage | [الإحصائيات (Statistics)](ar/02-Manage/04-Statistics.md) | [Statistics](en/02-Manage/04-Statistics.md) | [Статистика (Statistics)](ru/02-Manage/04-Statistics.md) |
-| Manage | [سجل الأحداث (Logs)](ar/02-Manage/05-Logs.md) | [Logs](en/02-Manage/05-Logs.md) | [Журнал (Logs)](ru/02-Manage/05-Logs.md) |
-| Manage | [التقارير (Reports)](ar/02-Manage/06-Reports.md) | [Reports](en/02-Manage/06-Reports.md) | [Отчёты (Reports)](ru/02-Manage/06-Reports.md) |
-| Configure | [المستودعات (Repositories)](ar/03-Configure/01-Repositories.md) | [Repositories](en/03-Configure/01-Repositories.md) | [Репозитории (Repositories)](ru/03-Configure/01-Repositories.md) |
-| Configure | [الحسابات (Accounts)](ar/03-Configure/02-Accounts.md) | [Accounts](en/03-Configure/02-Accounts.md) | [Аккаунты (Accounts)](ru/03-Configure/02-Accounts.md) |
-| Configure | [أدوات المطور (Developer Tools)](ar/03-Configure/03-Developer-Tools.md) | [Developer Tools](en/03-Configure/03-Developer-Tools.md) | [Инструменты разработчика](ru/03-Configure/03-Developer-Tools.md) |
-| Configure | [الإعدادات (Settings)](ar/03-Configure/04-Settings.md) | [Settings](en/03-Configure/04-Settings.md) | [Настройки (Settings)](ru/03-Configure/04-Settings.md) |
-| Configure | [التنقل (Navigation)](ar/03-Configure/05-Navigation.md) | [Navigation](en/03-Configure/05-Navigation.md) | [Навигация (Navigation)](ru/03-Configure/05-Navigation.md) |
+| Workspace | [تنزيل جديد](ar/01-Workspace/01-New-Download.md) | [New Download](en/01-Workspace/01-New-Download.md) | [Новая загрузка](ru/01-Workspace/01-New-Download.md) |
+| Workspace | [قائمة الانتظار](ar/01-Workspace/02-Queue.md) | [Queue](en/01-Workspace/02-Queue.md) | [Очередь](ru/01-Workspace/02-Queue.md) |
+| Workspace | [المكتبة](ar/01-Workspace/03-Library.md) | [Library](en/01-Workspace/03-Library.md) | [Библиотека](ru/01-Workspace/03-Library.md) |
+| Workspace | [السجل (النشاط)](ar/01-Workspace/04-History.md) | [History (Activity)](en/01-Workspace/04-History.md) | [История (Активность)](ru/01-Workspace/04-History.md) |
+| Workspace | [الإحصائيات (النشاط)](ar/01-Workspace/05-Statistics.md) | [Statistics (Activity)](en/01-Workspace/05-Statistics.md) | [Статистика (Активность)](ru/01-Workspace/05-Statistics.md) |
+| Workspace | [سجل الأحداث (النشاط)](ar/01-Workspace/06-Logs.md) | [Logs (Activity)](en/01-Workspace/06-Logs.md) | [Журнал (Активность)](ru/01-Workspace/06-Logs.md) |
+| Workspace | [التقارير (النشاط)](ar/01-Workspace/07-Reports.md) | [Reports (Activity)](en/01-Workspace/07-Reports.md) | [Отчёты (Активность)](ru/01-Workspace/07-Reports.md) |
+| GitHub | [المستودعات](ar/02-GitHub/01-Repositories.md) | [Repositories](en/02-GitHub/01-Repositories.md) | [Репозитории](ru/02-GitHub/01-Repositories.md) |
+| GitHub | [متابعة GitHub](ar/02-GitHub/02-GitHub-Watchlist.md) | [GitHub Watchlist](en/02-GitHub/02-GitHub-Watchlist.md) | [Наблюдение GitHub](ru/02-GitHub/02-GitHub-Watchlist.md) |
+| GitHub | [أدوات المطور](ar/02-GitHub/03-Developer-Tools.md) | [Developer Tools](en/02-GitHub/03-Developer-Tools.md) | [Инструменты разработчика](ru/02-GitHub/03-Developer-Tools.md) |
+| Hugging Face | [مستكشف المنصة (Hub Explorer)](ar/03-Hugging-Face/01-Hub-Explorer.md) | [Hub Explorer](en/03-Hugging-Face/01-Hub-Explorer.md) | [Обзор Hub (Hub Explorer)](ru/03-Hugging-Face/01-Hub-Explorer.md) |
+| Hugging Face | [متابعة Hugging Face](ar/03-Hugging-Face/02-Hugging-Face-Watchlist.md) | [Hugging Face Watchlist](en/03-Hugging-Face/02-Hugging-Face-Watchlist.md) | [Наблюдение Hugging Face](ru/03-Hugging-Face/02-Hugging-Face-Watchlist.md) |
+| Preferences | [القوالب](ar/04-Preferences/01-Presets.md) | [Presets](en/04-Preferences/01-Presets.md) | [Профили](ru/04-Preferences/01-Presets.md) |
+| Preferences | [الإعدادات](ar/04-Preferences/02-Settings.md) | [Settings](en/04-Preferences/02-Settings.md) | [Настройки](ru/04-Preferences/02-Settings.md) |
+| Preferences | [الحسابات](ar/04-Preferences/03-Accounts.md) | [Accounts](en/04-Preferences/03-Accounts.md) | [Аккаунты](ru/04-Preferences/03-Accounts.md) |
+| Preferences | [التنقل](ar/04-Preferences/04-Navigation.md) | [Navigation](en/04-Preferences/04-Navigation.md) | [Навигация](ru/04-Preferences/04-Navigation.md) |
 
 ---
 
