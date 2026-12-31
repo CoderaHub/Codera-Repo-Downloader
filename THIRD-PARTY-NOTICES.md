@@ -20,7 +20,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Ecosystem | Package | Version | Declared license |
 | --- | --- | --- | --- |
 | Cargo | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
-| Cargo | ahash | 0.8.17 | MIT OR Apache-2.0 |
+| Cargo | adler32furious | 0.1.2 | MIT OR Apache-2.0 |
 | Cargo | aho-corasick | 1.1.5 | Unlicense OR MIT |
 | Cargo | alloc-no-stdlib | 3.0.0 | BSD-3-Clause |
 | Cargo | alloc-stdlib | 0.3.0 | BSD-3-Clause |
@@ -32,12 +32,10 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | Cargo | autocfg | 1.5.2 | Apache-2.0 OR MIT |
 | Cargo | base64 | 0.21.7 | MIT OR Apache-2.0 |
-| Cargo | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | Cargo | base64 | 0.23.1 | MIT OR Apache-2.0 |
 | Cargo | bit-set | 0.11.1 | Apache-2.0 OR MIT |
 | Cargo | bit-vec | 0.10.2 | Apache-2.0 OR MIT |
-| Cargo | bitflags | 2.13.2 | MIT OR Apache-2.0 |
-| Cargo | block-buffer | 0.10.4 | MIT OR Apache-2.0 |
+| Cargo | bitflags | 2.13.4 | MIT OR Apache-2.0 |
 | Cargo | block-buffer | 0.12.3 | MIT OR Apache-2.0 |
 | Cargo | block2 | 0.6.2 | MIT |
 | Cargo | brotli | 9.1.6 | BSD-3-Clause AND MIT |
@@ -51,7 +49,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | cargo-platform | 0.3.5 | MIT OR Apache-2.0 |
 | Cargo | cargo_metadata | 0.23.1 | MIT |
 | Cargo | cargo_toml | 1.0.1 | Apache-2.0 OR MIT |
-| Cargo | cc | 1.15.0 | MIT OR Apache-2.0 |
+| Cargo | cc | 1.16.0 | MIT OR Apache-2.0 |
 | Cargo | cesu8 | 1.1.0 | Apache-2.0/MIT |
 | Cargo | cfb | 0.14.0 | MIT |
 | Cargo | cfg-expr | 0.20.11 | MIT OR Apache-2.0 |
@@ -64,15 +62,10 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | cookie | 0.18.4 | MIT OR Apache-2.0 |
 | Cargo | core-foundation | 0.10.1 | MIT OR Apache-2.0 |
 | Cargo | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
-| Cargo | core-graphics | 0.25.0 | MIT OR Apache-2.0 |
-| Cargo | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 |
-| Cargo | core_detect | 1.0.0 | MIT/Apache-2.0 |
-| Cargo | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | Cargo | cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
 | Cargo | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | Cargo | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |
 | Cargo | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
-| Cargo | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | Cargo | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | Cargo | cssparser | 0.38.0 | MPL-2.0 |
 | Cargo | cssparser-macros | 0.7.1 | MPL-2.0 |
@@ -84,7 +77,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | Cargo | derive_more | 2.1.1 | MIT |
 | Cargo | derive_more-impl | 2.1.1 | MIT |
-| Cargo | digest | 0.10.7 | MIT OR Apache-2.0 |
 | Cargo | digest | 0.11.3 | MIT OR Apache-2.0 |
 | Cargo | dirs | 7.0.0 | MIT OR Apache-2.0 |
 | Cargo | dirs-sys | 0.5.0 | MIT OR Apache-2.0 |
@@ -100,7 +92,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
 | Cargo | embed-resource | 3.0.12 | MIT |
 | Cargo | embed_plist | 1.2.2 | MIT OR Apache-2.0 |
-| Cargo | encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | Cargo | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | Cargo | erased-serde | 0.4.12 | MIT OR Apache-2.0 |
 | Cargo | errno | 0.3.15 | MIT OR Apache-2.0 |
@@ -110,17 +101,14 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
 | Cargo | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | Cargo | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
-| Cargo | field-offset | 0.3.7 | MIT OR Apache-2.0 |
+| Cargo | field-offset | 0.3.8 | MIT OR Apache-2.0 |
 | Cargo | filetime | 0.2.30 | MIT/Apache-2.0 |
 | Cargo | find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |
-| Cargo | flate2 | 1.1.11 | MIT OR Apache-2.0 |
+| Cargo | flate2 | 1.2.0 | MIT OR Apache-2.0 |
 | Cargo | fnv | 1.0.7 | Apache-2.0 / MIT |
 | Cargo | foldhash | 0.2.0 | Zlib |
 | Cargo | foreign-types | 0.3.2 | MIT/Apache-2.0 |
-| Cargo | foreign-types | 0.5.0 | MIT/Apache-2.0 |
-| Cargo | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 |
 | Cargo | foreign-types-shared | 0.1.1 | MIT/Apache-2.0 |
-| Cargo | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |
 | Cargo | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | Cargo | fs2 | 0.4.3 | MIT/Apache-2.0 |
 | Cargo | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
@@ -138,7 +126,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | gdkwayland-sys | 0.19.0 | MIT |
 | Cargo | gdkx11 | 0.19.0 | MIT |
 | Cargo | gdkx11-sys | 0.19.0 | MIT |
-| Cargo | generic-array | 0.14.7 | MIT |
 | Cargo | getrandom | 0.2.17 | MIT OR Apache-2.0 |
 | Cargo | getrandom | 0.3.4 | MIT OR Apache-2.0 |
 | Cargo | getrandom | 0.4.4 | MIT OR Apache-2.0 |
@@ -152,11 +139,9 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | gtk | 0.19.0 | MIT |
 | Cargo | gtk-sys | 0.19.0 | MIT |
 | Cargo | gtk3-macros | 0.19.0 | MIT |
-| Cargo | h2 | 0.4.21 | MIT |
 | Cargo | hashbrown | 0.12.3 | MIT OR Apache-2.0 |
-| Cargo | hashbrown | 0.14.5 | MIT OR Apache-2.0 |
 | Cargo | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
-| Cargo | hashlink | 0.9.1 | MIT OR Apache-2.0 |
+| Cargo | hashlink | 0.12.3 | MIT OR Apache-2.0 |
 | Cargo | heck | 0.5.0 | MIT OR Apache-2.0 |
 | Cargo | html5ever | 0.40.1 | MIT OR Apache-2.0 |
 | Cargo | http | 1.6.0 | MIT OR Apache-2.0 |
@@ -167,7 +152,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | hyper | 1.13.1 | MIT |
 | Cargo | hyper-rustls | 0.27.11 | Apache-2.0 OR ISC OR MIT |
 | Cargo | hyper-tls | 0.6.0 | MIT/Apache-2.0 |
-| Cargo | hyper-util | 0.1.22 | MIT |
+| Cargo | hyper-util | 0.1.23 | MIT |
 | Cargo | ico | 0.6.0 | MIT |
 | Cargo | icu_collections | 2.4.0 | Unicode-3.0 |
 | Cargo | icu_locale_core | 2.4.0 | Unicode-3.0 |
@@ -192,7 +177,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | jni-sys | 0.3.1 | MIT OR Apache-2.0 |
 | Cargo | jni-sys | 0.4.1 | MIT OR Apache-2.0 |
 | Cargo | jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 |
-| Cargo | js-sys | 0.3.107 | MIT OR Apache-2.0 |
+| Cargo | js-sys | 0.3.109 | MIT OR Apache-2.0 |
 | Cargo | json-patch | 5.0.0 | MIT/Apache-2.0 |
 | Cargo | jsonptr | 0.8.2 | MIT OR Apache-2.0 |
 | Cargo | keyboard-types | 0.8.3 | MIT OR Apache-2.0 |
@@ -202,13 +187,13 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | libdbus-sys | 0.2.7 | Apache-2.0/MIT |
 | Cargo | libloading | 0.9.1 | ISC |
 | Cargo | libredox | 0.1.25 | MIT |
-| Cargo | libsqlite3-sys | 0.30.1 | MIT |
+| Cargo | libsqlite3-sys | 0.41.0 | MIT |
 | Cargo | link-section | 0.19.5 | Apache-2.0 OR MIT |
 | Cargo | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | Cargo | litemap | 0.8.3 | Unicode-3.0 |
 | Cargo | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | Cargo | log | 0.4.35 | MIT OR Apache-2.0 |
-| Cargo | lzma-rust2 | 0.19.0 | Apache-2.0 |
+| Cargo | lzma-rust2 | 0.27.0 | Apache-2.0 |
 | Cargo | markup5ever | 0.40.0 | MIT OR Apache-2.0 |
 | Cargo | memchr | 2.8.4 | Unlicense OR MIT |
 | Cargo | memoffset | 0.9.1 | MIT |
@@ -218,7 +203,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | Cargo | mio | 1.2.6 | MIT |
 | Cargo | muda | 0.22.3 | Apache-2.0 OR MIT |
-| Cargo | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT |
 | Cargo | native-tls | 0.2.18 | MIT OR Apache-2.0 |
 | Cargo | ndk | 0.9.0 | MIT OR Apache-2.0 |
 | Cargo | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
@@ -226,8 +210,8 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | new_debug_unreachable | 1.0.6 | MIT |
 | Cargo | nix | 0.32.0 | MIT |
 | Cargo | num-conv | 0.2.2 | MIT OR Apache-2.0 |
-| Cargo | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
-| Cargo | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| Cargo | num_enum | 0.7.7 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| Cargo | num_enum_derive | 0.7.7 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | Cargo | objc2 | 0.6.5 | MIT |
 | Cargo | objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | Cargo | objc2-cloud-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
@@ -237,6 +221,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | objc2-core-image | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | Cargo | objc2-core-location | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | Cargo | objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| Cargo | objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | Cargo | objc2-encode | 4.1.0 | MIT |
 | Cargo | objc2-exception-helper | 0.1.1 | Zlib OR Apache-2.0 OR MIT |
 | Cargo | objc2-foundation | 0.3.2 | MIT |
@@ -267,14 +252,14 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | phf_shared | 0.14.0 | MIT |
 | Cargo | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | Cargo | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
-| Cargo | plist | 1.11.0 | MIT |
+| Cargo | plist | 1.11.1 | MIT |
 | Cargo | png | 0.18.1 | MIT OR Apache-2.0 |
 | Cargo | potential_utf | 0.1.6 | Unicode-3.0 |
 | Cargo | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | Cargo | precomputed-hash | 0.1.1 | MIT |
 | Cargo | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
-| Cargo | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
-| Cargo | quick-xml | 0.42.0 | MIT |
+| Cargo | proc-macro2 | 1.0.113 | MIT OR Apache-2.0 |
+| Cargo | quick-xml | 0.43.0 | MIT |
 | Cargo | quote | 1.0.47 | MIT OR Apache-2.0 |
 | Cargo | r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | Cargo | r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
@@ -284,11 +269,11 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | regex | 1.13.2 | MIT OR Apache-2.0 |
 | Cargo | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
 | Cargo | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
-| Cargo | reqwest | 0.12.28 | MIT OR Apache-2.0 |
-| Cargo | reqwest | 0.13.5 | MIT OR Apache-2.0 |
+| Cargo | reqwest | 0.13.6 | MIT OR Apache-2.0 |
 | Cargo | rfd | 0.18.0 | MIT |
 | Cargo | ring | 0.17.14 | Apache-2.0 AND ISC |
-| Cargo | rusqlite | 0.32.1 | MIT |
+| Cargo | rsqlite-vfs | 0.2.0 | MIT |
+| Cargo | rusqlite | 0.44.0 | MIT |
 | Cargo | rustc-hash | 2.1.5 | Apache-2.0 OR MIT |
 | Cargo | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | Cargo | rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -314,7 +299,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | Cargo | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | Cargo | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 |
-| Cargo | serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| Cargo | serde_json | 1.0.158 | MIT OR Apache-2.0 |
 | Cargo | serde_repr | 0.1.21 | MIT OR Apache-2.0 |
 | Cargo | serde_spanned | 1.1.3 | MIT OR Apache-2.0 |
 | Cargo | serde_urlencoded | 0.7.1 | MIT/Apache-2.0 |
@@ -323,9 +308,8 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 |
 | Cargo | serialize-to-javascript-impl | 0.1.2 | MIT OR Apache-2.0 |
 | Cargo | servo_arc | 0.5.0 | MIT OR Apache-2.0 |
-| Cargo | sevenz-rust2 | 0.21.6 | Apache-2.0 |
-| Cargo | sha1 | 0.10.7 | MIT OR Apache-2.0 |
-| Cargo | sha2 | 0.10.9 | MIT OR Apache-2.0 |
+| Cargo | sevenz-rust2 | 0.30.0 | Apache-2.0 |
+| Cargo | sha1 | 0.11.0 | MIT OR Apache-2.0 |
 | Cargo | sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | Cargo | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | Cargo | signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 |
@@ -333,11 +317,13 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT |
 | Cargo | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
 | Cargo | siphasher | 1.0.6 | MIT OR Apache-2.0 |
+| Cargo | sirocco | 0.4.3 | MIT OR Apache-2.0 |
 | Cargo | slab | 0.4.12 | MIT |
 | Cargo | smallvec | 1.16.7 | MIT OR Apache-2.0 |
 | Cargo | socket2 | 0.6.7 | MIT OR Apache-2.0 |
 | Cargo | soup3 | 0.9.0 | MIT |
 | Cargo | soup3-sys | 0.9.0 | MIT |
+| Cargo | sqlite-wasm-rs | 0.7.1 | MIT |
 | Cargo | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | Cargo | static_vcruntime | 3.0.0 | MIT OR Apache-2.0 OR Zlib |
 | Cargo | string_cache | 0.11.0 | MIT OR Apache-2.0 |
@@ -346,14 +332,14 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | subtle | 2.6.1 | BSD-3-Clause |
 | Cargo | swift-rs | 1.0.9 | MIT OR Apache-2.0 |
 | Cargo | syn | 2.0.119 | MIT OR Apache-2.0 |
-| Cargo | syn | 3.0.10 | MIT OR Apache-2.0 |
+| Cargo | syn | 3.0.14 | MIT OR Apache-2.0 |
 | Cargo | sync_wrapper | 1.0.3 | Apache-2.0 |
 | Cargo | synstructure | 0.14.0 | MIT |
 | Cargo | system-configuration | 0.8.0 | MIT OR Apache-2.0 |
 | Cargo | system-configuration-sys | 0.6.0 | MIT OR Apache-2.0 |
 | Cargo | system-deps | 7.0.8 | MIT OR Apache-2.0 |
 | Cargo | system-deps | 9.0.1 | MIT OR Apache-2.0 |
-| Cargo | tao | 0.38.0 | Apache-2.0 |
+| Cargo | tao | 0.38.1 | Apache-2.0 |
 | Cargo | tao-macros | 0.1.4 | MIT OR Apache-2.0 |
 | Cargo | tar | 0.4.47 | MIT OR Apache-2.0 |
 | Cargo | target-lexicon | 0.13.5 | Apache-2.0 WITH LLVM-exception |
@@ -372,14 +358,14 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | Cargo | tendril | 0.5.1 | MIT OR Apache-2.0 |
 | Cargo | thiserror | 1.0.69 | MIT OR Apache-2.0 |
-| Cargo | thiserror | 2.0.24 | MIT OR Apache-2.0 |
+| Cargo | thiserror | 2.0.28 | MIT OR Apache-2.0 |
 | Cargo | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
-| Cargo | thiserror-impl | 2.0.24 | MIT OR Apache-2.0 |
+| Cargo | thiserror-impl | 2.0.28 | MIT OR Apache-2.0 |
 | Cargo | time | 0.3.55 | MIT OR Apache-2.0 |
 | Cargo | time-core | 0.1.9 | MIT OR Apache-2.0 |
 | Cargo | time-macros | 0.2.32 | MIT OR Apache-2.0 |
 | Cargo | tinystr | 0.8.5 | Unicode-3.0 |
-| Cargo | tokio | 1.55.0 | MIT |
+| Cargo | tokio | 1.55.1 | MIT |
 | Cargo | tokio-macros | 2.7.2 | MIT |
 | Cargo | tokio-native-tls | 0.3.1 | MIT |
 | Cargo | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 |
@@ -390,7 +376,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
 | Cargo | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | Cargo | tower | 0.5.3 | MIT |
-| Cargo | tower-http | 0.6.11 | MIT |
+| Cargo | tower-http | 0.7.1 | MIT |
 | Cargo | tower-layer | 0.3.3 | MIT |
 | Cargo | tower-service | 0.3.3 | MIT |
 | Cargo | tracing | 0.1.45 | MIT |
@@ -407,7 +393,7 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | urlpattern | 0.6.0 | MIT |
 | Cargo | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | Cargo | utf_types | 1.0.0 | Apache-2.0 OR MIT |
-| Cargo | uuid | 1.30.0 | Apache-2.0 OR MIT |
+| Cargo | uuid | 1.30.1 | Apache-2.0 OR MIT |
 | Cargo | vcpkg | 0.2.15 | MIT/Apache-2.0 |
 | Cargo | version-compare | 0.2.2 | MIT |
 | Cargo | version_check | 0.9.5 | MIT/Apache-2.0 |
@@ -417,14 +403,13 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | want | 0.3.2 | MIT |
 | Cargo | wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | Cargo | wasip2 | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
-| Cargo | wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 |
-| Cargo | wasm-bindgen-futures | 0.4.80 | MIT OR Apache-2.0 |
-| Cargo | wasm-bindgen-macro | 0.2.130 | MIT OR Apache-2.0 |
-| Cargo | wasm-bindgen-macro-support | 0.2.130 | MIT OR Apache-2.0 |
-| Cargo | wasm-bindgen-shared | 0.2.130 | MIT OR Apache-2.0 |
-| Cargo | wasm-streams | 0.4.2 | MIT OR Apache-2.0 |
+| Cargo | wasm-bindgen | 0.2.132 | MIT OR Apache-2.0 |
+| Cargo | wasm-bindgen-futures | 0.4.82 | MIT OR Apache-2.0 |
+| Cargo | wasm-bindgen-macro | 0.2.132 | MIT OR Apache-2.0 |
+| Cargo | wasm-bindgen-macro-support | 0.2.132 | MIT OR Apache-2.0 |
+| Cargo | wasm-bindgen-shared | 0.2.132 | MIT OR Apache-2.0 |
 | Cargo | wasm-streams | 0.5.0 | MIT OR Apache-2.0 |
-| Cargo | web-sys | 0.3.107 | MIT OR Apache-2.0 |
+| Cargo | web-sys | 0.3.109 | MIT OR Apache-2.0 |
 | Cargo | web-time | 1.1.0 | MIT OR Apache-2.0 |
 | Cargo | web_atoms | 0.3.0 | MIT OR Apache-2.0 |
 | Cargo | webkit2gtk | 3.1.0 | MIT |
@@ -480,14 +465,12 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | winreg | 0.56.0 | MIT |
 | Cargo | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | Cargo | writeable | 0.6.4 | Unicode-3.0 |
-| Cargo | wry | 0.58.2 | Apache-2.0 OR MIT |
+| Cargo | wry | 0.58.3 | Apache-2.0 OR MIT |
 | Cargo | x11 | 2.21.0 | MIT |
 | Cargo | x11-dl | 2.21.0 | MIT |
 | Cargo | xattr | 1.7.0 | MIT OR Apache-2.0 |
 | Cargo | yoke | 0.8.4 | Unicode-3.0 |
 | Cargo | yoke-derive | 0.8.4 | Unicode-3.0 |
-| Cargo | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
-| Cargo | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | Cargo | zerofrom | 0.1.8 | Unicode-3.0 |
 | Cargo | zerofrom-derive | 0.1.8 | Unicode-3.0 |
 | Cargo | zeroize | 1.9.2 | Apache-2.0 OR MIT |
@@ -499,92 +482,37 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | Cargo | zlib-rs | 0.6.10 | Zlib |
 | Cargo | zmij | 1.0.23 | MIT |
 | Cargo | zopfli | 0.8.4 | Apache-2.0 |
-| npm | @babel/code-frame | 7.29.20 | MIT |
-| npm | @babel/compat-data | 7.29.17 | MIT |
-| npm | @babel/core | 7.29.21 | MIT |
-| npm | @babel/generator | 7.29.21 | MIT |
-| npm | @babel/helper-compilation-targets | 7.29.17 | MIT |
-| npm | @babel/helper-globals | 7.29.17 | MIT |
-| npm | @babel/helper-module-imports | 7.29.17 | MIT |
-| npm | @babel/helper-module-transforms | 7.29.20 | MIT |
-| npm | @babel/helper-plugin-utils | 7.29.17 | MIT |
-| npm | @babel/helper-string-parser | 7.29.20 | MIT |
-| npm | @babel/helper-validator-identifier | 7.29.20 | MIT |
-| npm | @babel/helper-validator-option | 7.29.17 | MIT |
-| npm | @babel/helpers | 7.29.20 | MIT |
-| npm | @babel/parser | 7.29.21 | MIT |
-| npm | @babel/plugin-transform-react-jsx-self | 7.29.7 | MIT |
-| npm | @babel/plugin-transform-react-jsx-source | 7.29.7 | MIT |
-| npm | @babel/runtime | 7.29.20 | MIT |
-| npm | @babel/template | 7.29.17 | MIT |
-| npm | @babel/traverse | 7.29.20 | MIT |
-| npm | @babel/types | 7.29.20 | MIT |
 | npm | @emnapi/core | 1.11.3 | MIT |
 | npm | @emnapi/runtime | 1.11.3 | MIT |
 | npm | @emnapi/wasi-threads | 1.2.3 | MIT |
-| npm | @esbuild/aix-ppc64 | 0.25.12 | MIT |
-| npm | @esbuild/android-arm | 0.25.12 | MIT |
-| npm | @esbuild/android-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/android-x64 | 0.25.12 | MIT |
-| npm | @esbuild/darwin-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/darwin-x64 | 0.25.12 | MIT |
-| npm | @esbuild/freebsd-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/freebsd-x64 | 0.25.12 | MIT |
-| npm | @esbuild/linux-arm | 0.25.12 | MIT |
-| npm | @esbuild/linux-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/linux-ia32 | 0.25.12 | MIT |
-| npm | @esbuild/linux-loong64 | 0.25.12 | MIT |
-| npm | @esbuild/linux-mips64el | 0.25.12 | MIT |
-| npm | @esbuild/linux-ppc64 | 0.25.12 | MIT |
-| npm | @esbuild/linux-riscv64 | 0.25.12 | MIT |
-| npm | @esbuild/linux-s390x | 0.25.12 | MIT |
-| npm | @esbuild/linux-x64 | 0.25.12 | MIT |
-| npm | @esbuild/netbsd-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/netbsd-x64 | 0.25.12 | MIT |
-| npm | @esbuild/openbsd-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/openbsd-x64 | 0.25.12 | MIT |
-| npm | @esbuild/openharmony-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/sunos-x64 | 0.25.12 | MIT |
-| npm | @esbuild/win32-arm64 | 0.25.12 | MIT |
-| npm | @esbuild/win32-ia32 | 0.25.12 | MIT |
-| npm | @esbuild/win32-x64 | 0.25.12 | MIT |
 | npm | @jridgewell/gen-mapping | 0.3.13 | MIT |
 | npm | @jridgewell/remapping | 2.3.5 | MIT |
 | npm | @jridgewell/resolve-uri | 3.1.3 | MIT |
 | npm | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | npm | @jridgewell/trace-mapping | 0.3.31 | MIT |
 | npm | @napi-rs/wasm-runtime | 1.2.2 | MIT |
+| npm | @oxc-project/types | 0.164.0 | MIT |
 | npm | @radix-ui/react-compose-refs | 1.1.7 | MIT |
-| npm | @radix-ui/react-slot | 1.5.4 | MIT |
-| npm | @radix-ui/utils | 0.0.6 | MIT |
+| npm | @radix-ui/react-slot | 1.5.6 | MIT |
+| npm | @radix-ui/utils | 0.0.8 | MIT |
 | npm | @reduxjs/toolkit | 2.17.0 | MIT |
-| npm | @rolldown/pluginutils | 1.0.0-beta.27 | MIT |
-| npm | @rollup/rollup-android-arm-eabi | 4.71.1 | MIT |
-| npm | @rollup/rollup-android-arm64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-android-x64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-darwin-arm64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-darwin-x64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-freebsd-arm64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-freebsd-x64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-arm-gnueabihf | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-arm-musleabihf | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-arm64-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-arm64-musl | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-loong64-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-loong64-musl | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-ppc64-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-ppc64-musl | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-riscv64-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-riscv64-musl | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-s390x-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-x64-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-linux-x64-musl | 4.71.1 | MIT |
-| npm | @rollup/rollup-openbsd-x64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-openharmony-arm64 | 4.71.1 | MIT |
-| npm | @rollup/rollup-win32-arm64-msvc | 4.71.1 | MIT |
-| npm | @rollup/rollup-win32-ia32-msvc | 4.71.1 | MIT |
-| npm | @rollup/rollup-win32-x64-gnu | 4.71.1 | MIT |
-| npm | @rollup/rollup-win32-x64-msvc | 4.71.1 | MIT |
+| npm | @rolldown/binding-android-arm-eabi | 1.6.0 | MIT |
+| npm | @rolldown/binding-android-arm64 | 1.6.0 | MIT |
+| npm | @rolldown/binding-darwin-arm64 | 1.6.0 | MIT |
+| npm | @rolldown/binding-darwin-x64 | 1.6.0 | MIT |
+| npm | @rolldown/binding-freebsd-x64 | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-arm-gnueabihf | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-arm64-gnu | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-arm64-musl | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-ppc64-gnu | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-s390x-gnu | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-x64-gnu | 1.6.0 | MIT |
+| npm | @rolldown/binding-linux-x64-musl | 1.6.0 | MIT |
+| npm | @rolldown/binding-openharmony-arm64 | 1.6.0 | MIT |
+| npm | @rolldown/binding-wasm32-wasi | 1.6.0 | MIT |
+| npm | @rolldown/binding-win32-arm64-msvc | 1.6.0 | MIT |
+| npm | @rolldown/binding-win32-x64-msvc | 1.6.0 | MIT |
+| npm | @rolldown/pluginutils | 1.1.2 | MIT |
 | npm | @standard-schema/spec | 1.1.0 | MIT |
 | npm | @standard-schema/utils | 0.3.0 | MIT |
 | npm | @tailwindcss/node | 4.3.5 | MIT |
@@ -602,10 +530,12 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | npm | @tailwindcss/oxide-win32-arm64-msvc | 4.3.5 | MIT |
 | npm | @tailwindcss/oxide-win32-x64-msvc | 4.3.5 | MIT |
 | npm | @tailwindcss/vite | 4.3.5 | MIT |
-| npm | @tanstack/query-core | 5.108.9 | MIT |
-| npm | @tanstack/react-query | 5.108.9 | MIT |
-| npm | @tanstack/react-table | 8.21.3 | MIT |
-| npm | @tanstack/table-core | 8.21.3 | MIT |
+| npm | @tanstack/query-core | 5.109.0 | MIT |
+| npm | @tanstack/react-query | 5.109.0 | MIT |
+| npm | @tanstack/react-store | 0.11.4 | MIT |
+| npm | @tanstack/react-table | 9.3.8 | MIT |
+| npm | @tanstack/store | 0.11.3 | MIT |
+| npm | @tanstack/table-core | 9.3.8 | MIT |
 | npm | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT |
 | npm | @tauri-apps/cli | 2.13.1 | Apache-2.0 OR MIT |
 | npm | @tauri-apps/cli-darwin-arm64 | 2.13.1 | Apache-2.0 OR MIT |
@@ -621,10 +551,6 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | npm | @tauri-apps/cli-win32-x64-msvc | 2.13.1 | Apache-2.0 OR MIT |
 | npm | @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 |
 | npm | @tybys/wasm-util | 0.10.3 | MIT |
-| npm | @types/babel__core | 7.20.5 | MIT |
-| npm | @types/babel__generator | 7.27.1 | MIT |
-| npm | @types/babel__template | 7.4.4 | MIT |
-| npm | @types/babel__traverse | 7.28.0 | MIT |
 | npm | @types/d3-array | 3.2.2 | MIT |
 | npm | @types/d3-color | 3.1.3 | MIT |
 | npm | @types/d3-ease | 3.0.2 | MIT |
@@ -634,16 +560,32 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | npm | @types/d3-shape | 3.2.0 | MIT |
 | npm | @types/d3-time | 3.0.4 | MIT |
 | npm | @types/d3-timer | 3.0.2 | MIT |
-| npm | @types/estree | 1.0.11 | MIT |
 | npm | @types/node | 26.6.12 | MIT |
 | npm | @types/papaparse | 5.5.3 | MIT |
 | npm | @types/react | 19.3.4 | MIT |
 | npm | @types/react-dom | 19.3.0 | MIT |
-| npm | @vitejs/plugin-react | 4.7.0 | MIT |
-| npm | baseline-browser-mapping | 2.11.45 | Apache-2.0 |
-| npm | browserslist | 4.29.6 | MIT |
-| npm | caniuse-lite | 1.0.30001835 | CC-BY-4.0 |
-| npm | convert-source-map | 2.0.0 | MIT |
+| npm | @typescript/typescript-aix-ppc64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-android-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-darwin-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-darwin-x64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-freebsd-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-freebsd-x64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-arm | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-loong64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-mips64el | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-ppc64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-riscv64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-s390x | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-linux-x64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-netbsd-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-netbsd-x64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-openbsd-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-openbsd-x64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-sunos-x64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-win32-arm64 | 7.1.2 | Apache-2.0 |
+| npm | @typescript/typescript-win32-x64 | 7.1.2 | Apache-2.0 |
+| npm | @vitejs/plugin-react | 6.4.0 | MIT |
 | npm | csstype | 3.2.4 | MIT |
 | npm | d3-array | 3.2.5 | ISC |
 | npm | d3-color | 3.1.1 | ISC |
@@ -656,28 +598,20 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | npm | d3-time | 3.1.1 | ISC |
 | npm | d3-time-format | 4.1.1 | ISC |
 | npm | d3-timer | 3.0.2 | ISC |
-| npm | debug | 4.4.3 | MIT |
 | npm | decimal.js-light | 2.5.1 | MIT |
 | npm | detect-libc | 2.1.2 | Apache-2.0 |
-| npm | electron-to-chromium | 1.5.513 | ISC |
 | npm | enhanced-resolve | 5.27.3 | MIT |
 | npm | es-toolkit | 1.54.0 | MIT |
-| npm | esbuild | 0.25.12 | MIT |
-| npm | escalade | 3.2.0 | MIT |
 | npm | eventemitter3 | 5.0.4 | MIT |
 | npm | fdir | 6.5.0 | MIT |
-| npm | framer-motion | 12.43.0 | MIT |
+| npm | framer-motion | 15.0.4 | MIT |
 | npm | fsevents | 2.3.3 | MIT |
-| npm | gensync | 1.0.0-beta.2 | MIT |
 | npm | graceful-fs | 4.2.12 | BlueOak-1.0.0 |
-| npm | html-parse-stringify | 3.1.0 | MIT |
-| npm | i18next | 26.3.4 | MIT |
+| npm | html-parse-stringify | 4.0.1 | MIT |
+| npm | i18next | 27.2.17 | MIT |
 | npm | immer | 11.2.26 | MIT |
 | npm | internmap | 2.0.3 | ISC |
 | npm | jiti | 2.7.0 | MIT |
-| npm | js-tokens | 4.0.0 | MIT |
-| npm | jsesc | 3.1.0 | MIT |
-| npm | json5 | 2.2.3 | MIT |
 | npm | lightningcss | 1.33.0 | MPL-2.0 |
 | npm | lightningcss-android-arm64 | 1.33.0 | MPL-2.0 |
 | npm | lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 |
@@ -690,46 +624,38 @@ public distribution. See [GitHub brand guidance](https://github.com/logos).
 | npm | lightningcss-linux-x64-musl | 1.33.0 | MPL-2.0 |
 | npm | lightningcss-win32-arm64-msvc | 1.33.0 | MPL-2.0 |
 | npm | lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 |
-| npm | lru-cache | 5.1.1 | ISC |
-| npm | lucide-react | 0.468.0 | ISC |
-| npm | magic-string | 1.5.1 | MIT |
-| npm | motion | 12.43.0 | MIT |
-| npm | motion-dom | 12.43.0 | MIT |
-| npm | motion-utils | 12.39.0 | MIT |
-| npm | ms | 2.1.3 | MIT |
+| npm | lucide-react | 1.97.0 | ISC |
+| npm | magic-string | 1.5.4 | MIT |
+| npm | motion | 15.0.4 | MIT |
+| npm | motion-dom | 15.0.4 | MIT |
+| npm | motion-utils | 15.0.4 | MIT |
 | npm | nanoid | 3.3.20 | MIT |
-| npm | node-releases | 2.0.70 | MIT |
+| npm | napi-windows-process-start-time | 0.1.0 | MIT |
 | npm | papaparse | 5.7.2 | MIT |
 | npm | picocolors | 1.1.1 | ISC |
 | npm | picomatch | 4.0.7 | MIT |
 | npm | postcss | 8.5.35 | MIT |
 | npm | react | 19.3.1 | MIT |
 | npm | react-dom | 19.3.1 | MIT |
-| npm | react-i18next | 15.7.4 | MIT |
+| npm | react-i18next | 18.0.5 | MIT |
 | npm | react-is | 19.3.1 | MIT |
-| npm | react-redux | 9.3.2 | MIT |
-| npm | react-refresh | 0.17.0 | MIT |
+| npm | react-redux | 9.3.3 | MIT |
 | npm | recharts | 3.11.3 | MIT |
 | npm | redux | 5.0.1 | MIT |
 | npm | redux-thunk | 3.1.0 | MIT |
 | npm | reselect | 5.2.0 | MIT |
 | npm | reselect | 5.4.0 | MIT |
-| npm | rollup | 4.71.1 | MIT |
+| npm | rolldown | 1.6.0 | MIT |
 | npm | scheduler | 0.28.0 | MIT |
-| npm | semver | 6.3.2 | ISC |
 | npm | source-map-js | 1.3.0 | BSD-3-Clause |
 | npm | tailwindcss | 4.3.5 | MIT |
 | npm | tapable | 2.3.6 | MIT |
 | npm | tiny-invariant | 1.3.3 | MIT |
 | npm | tinyglobby | 0.2.17 | MIT |
 | npm | tslib | 2.8.1 | 0BSD |
-| npm | tslib | 2.9.1 | 0BSD |
-| npm | typescript | 5.9.3 | Apache-2.0 |
+| npm | typescript | 7.1.2 | Apache-2.0 |
 | npm | undici-types | 8.9.0 | MIT |
-| npm | update-browserslist-db | 1.4.0 | MIT |
 | npm | use-sync-external-store | 1.7.0 | MIT |
 | npm | victory-vendor | 38.2.1 | MIT AND ISC AND BSD-3-Clause |
-| npm | vite | 6.4.6 | MIT |
-| npm | void-elements | 3.1.0 | MIT |
-| npm | yallist | 3.1.1 | ISC |
-| npm | zustand | 5.1.0 | MIT |
+| npm | vite | 8.4.6 | MIT |
+| npm | zustand | 5.1.1 | MIT |
