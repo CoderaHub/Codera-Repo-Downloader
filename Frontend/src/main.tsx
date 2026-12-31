@@ -21,7 +21,7 @@ import { useGradient } from "./GradientPicker";
 import { TitleBar, Tray } from "./Chrome";
 import { ru } from "./ru";
 import {
-  Github,
+  GitBranch,
   Menu,
   SlidersHorizontal,
   FolderDown,
@@ -44,8 +44,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import {
-  getCoreRowModel,
-  useReactTable,
+  useTable,
   flexRender,
   ColumnDef,
 } from "@tanstack/react-table";
@@ -1581,7 +1580,7 @@ function App() {
         ),
       });
   }
-  const cols: ColumnDef<Rel>[] = [
+  const cols: ColumnDef<{}, Rel>[] = [
     {
       header: t("الإصدار", "Release"),
       cell: ({ row: { original: r } }) => (
@@ -1640,10 +1639,10 @@ function App() {
     () => plan?.releases.slice(0, visibleRows) || [],
     [plan, visibleRows],
   );
-  const table = useReactTable({
+  const table = useTable<{}, Rel>({
     columns: cols,
     data: displayed,
-    getCoreRowModel: getCoreRowModel(),
+    features: {},
   });
   async function batch(file: File) {
     try {
@@ -2000,7 +1999,7 @@ function App() {
               <section className="source">
                 <div className="line">
                   <label className="grow">
-                    <Github size={17} />
+                    <GitBranch size={17} />
                     {l(
                       "Repository, releases or public asset URL",
                       "رابط المستودع أو الإصدارات أو ملف إصدار عام",
@@ -2219,7 +2218,7 @@ function App() {
                         return (
                           <React.Fragment key={r.tag}>
                             <tr>
-                              {row.getVisibleCells().map((x) => (
+                              {row.getAllCells().map((x) => (
                                 <td key={x.id}>
                                   {flexRender(
                                     x.column.columnDef.cell,

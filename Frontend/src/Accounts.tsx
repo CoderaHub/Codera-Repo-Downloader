@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   Check,
   ExternalLink,
-  Github,
+  GitBranch,
   KeyRound,
   RefreshCw,
   ShieldCheck,
@@ -263,7 +263,7 @@ export function Accounts() {
           style={{ justifyContent: "space-between", flexWrap: "wrap" }}
         >
           <h2 className="line">
-            <Github size={21} />
+            <GitBranch size={21} />
             {t("GitHub Accounts", "حسابات GitHub", "Аккаунты GitHub")}
           </h2>
           <em>
