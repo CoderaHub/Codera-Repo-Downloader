@@ -1067,7 +1067,7 @@ function App() {
     t("القوالب", "Presets"),
     t("الإعدادات", "Settings"),
     l("Repositories", "المستودعات", "Репозитории"),
-    l("Watchlist", "المتابعة", "Наблюдение"),
+    l("GitHub Watchlist", "متابعة GitHub", "Наблюдение GitHub"),
     l("Accounts", "الحسابات", "Аккаунты"),
     l("Developer Tools", "أدوات المطور", "Инструменты"),
     l("Statistics", "الإحصائيات", "Статистика"),
@@ -1076,6 +1076,7 @@ function App() {
     l("Logs","سجل الأحداث","Журнал"),
     l("Reports","التقارير","Отчёты"),
     l("Navigation","التنقل","Навигация"),
+    l("Hugging Face Watchlist", "متابعة Hugging Face", "Наблюдение Hugging Face"),
   ];
   const toggleSidebarLabel = l("Toggle Sidebar", "طي أو توسيع الشريط", "Свернуть или развернуть панель");
   const icons = [
@@ -1091,13 +1092,14 @@ function App() {
     Terminal,
     ChartNoAxesCombined,
     BookOpen,
-    Globe, Terminal, ChartNoAxesCombined, Menu,
+    Globe, Terminal, ChartNoAxesCombined, Menu, Bell,
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
   const [alphabetic, sortSidebar] = useState(localStorage.sidebarOrder === "alpha");
   const activity=l("Activity","النشاط","Активность");
-  const labelFor=(k:number)=>k===3?activity:nav[k];
+  const shortWatch=l("Watchlist","المتابعة","Наблюдение");
+  const labelFor=(k:number)=>k===3?activity:(k===7||k===16)?shortWatch:nav[k];
   const sidebar = (keys: number[]) => alphabetic
     ? [...keys].sort((a, b) => labelFor(a).localeCompare(labelFor(b), i.language))
     : keys;
@@ -1105,7 +1107,7 @@ function App() {
   const [layout,arrange]=useState<NavLayout>(()=>loadNavLayout(localStorage.coderaNav));
   useEffect(()=>{localStorage.coderaNav=JSON.stringify(layout)},[layout]);
   const toggleKey=(list:number[],id:number)=>list.includes(id)?list.filter(k=>k!==id):[...list,id];
-  const subgroups=[[3,10,13,14],[6,7],[5,8,4,15]];
+  const subgroups=[[3,10,13,14],[5,8,4,15]];
   const subnav=subgroups.find(g=>g.includes(tab));
   const activeNavKey=resolveActiveNavKey(tab,layout,subgroups);
   const restoreDefaultNav=()=>{
@@ -2077,8 +2079,8 @@ function App() {
         {layout.order.map((keys,idx)=><React.Fragment key={idx}>
           {sectionButton(idx)}
           {!layout.closed.includes(idx)&&sidebar([...keys]).filter(k=>!layout.hidden.includes(k)).map(k=>{
-            const Icon=icons[k], label=labelFor(k), isActive=activeNavKey===k;
-            return <button title={label} aria-label={label} aria-current={isActive?"page":undefined} data-nav={k} className={isActive?"active":""}
+            const Icon=icons[k], label=labelFor(k), tip=fold?nav[k]:label, isActive=activeNavKey===k;
+            return <button title={tip} aria-label={tip} aria-current={isActive?"page":undefined} data-nav={k} className={isActive?"active":""}
               key={k} onClick={()=>navigate(k)}><Icon size={18}/>{label}{k===1&&<em>{batches.length}</em>}</button>
           })}
         </React.Fragment>)}
@@ -2886,9 +2888,9 @@ function App() {
         <div hidden={tab !== 6}>
           <Repository dir={c.dir} />
         </div>
-        <Hub completed={completed} config={c} patch={patch} url={tab===12?explorer:repo} setUrl={tab===12?explore:input}
-          visible={tab===12||tab===0&&hfMode} explore={tab===12} l={l} account={account} accounts={()=>navigate(8)}
-          previous={tab===12?undefined:previous} clear={()=>{review(undefined);show(undefined)}}
+        <Hub completed={completed} config={c} patch={patch} url={tab===12||tab===16?explorer:repo} setUrl={tab===12||tab===16?explore:input}
+          visible={tab===12||tab===16||(tab===0&&hfMode)} explore={tab===12} watchView={tab===16} onOpenExplorer={()=>navigate(12)} l={l} account={account} accounts={()=>navigate(8)}
+          previous={tab===12||tab===16?undefined:previous} clear={()=>{review(undefined);show(undefined)}}
           validTime={timing!==2||scheduled>0} submit={queueHub} />
         <Watchlist
           visible={tab === 7}

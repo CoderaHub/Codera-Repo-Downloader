@@ -242,6 +242,8 @@ type Props = {
   l: L;
   visible: boolean;
   explore: boolean;
+  watchView?: boolean;
+  onOpenExplorer?: () => void;
   config: Config;
   url: string;
   setUrl: (url: string) => void;
@@ -266,6 +268,8 @@ export function Hub({
   l,
   visible,
   explore,
+  watchView = false,
+  onOpenExplorer,
   config,
   url,
   setUrl,
@@ -280,8 +284,7 @@ export function Hub({
     [revision, rev] = useState("main"),
     [refs, branches] = useState<string[]>([]);
   const [query, search] = useState(""),
-    [hits, results] = useState<Hit[]>([]),
-    [page, tab] = useState(0);
+    [hits, results] = useState<Hit[]>([]);
   const [busy, wait] = useState(false),
     [error, note] = useState(""),
     [data, show] = useState<Preview>(),
@@ -359,7 +362,6 @@ export function Hub({
     setPlanError("");
     inspect(false);
     useCli(false);
-    tab(0);
   }, [url, previous, account]);
   useEffect(() => {
     show(undefined);
@@ -500,7 +502,7 @@ export function Hub({
   function route(v: string) {
     clear();
     setUrl(v);
-    tab(0);
+    if (watchView) onOpenExplorer?.();
   }
   async function perform(fn: () => Promise<() => void>) {
     const id = ++generation.current;
@@ -621,20 +623,17 @@ export function Hub({
   }
   return (
     <div className="hub-pane">
-      {explore && (
+      {explore && !watchView && (
         <div className="platforms">
-          {[...names, l("Watchlist", "المتابعة", "Наблюдение")].map((n, i) => (
+          {names.map((n, i) => (
             <button
               key={n}
-              aria-pressed={i === 3 ? page === 1 : !page && types[i] === kind}
+              aria-pressed={types[i] === kind}
               onClick={() => {
-                if (i === 3) tab(1);
-                else {
-                  choose(types[i]);
-                  results([]);
-                  route("");
-                  show(undefined);
-                }
+                choose(types[i]);
+                results([]);
+                route("");
+                show(undefined);
               }}
             >
               {n}
@@ -642,7 +641,7 @@ export function Hub({
           ))}
         </div>
       )}
-      {page && explore ? (
+      {watchView ? (
         <section>
           <div className="wrap controls">
             <button onClick={refresh}>{l("Check updates", "فحص التحديثات", "Проверить обновления")}</button>

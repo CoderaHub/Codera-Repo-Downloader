@@ -1,12 +1,18 @@
-export const NAV_LAYOUT_VERSION = 3;
+export const NAV_LAYOUT_VERSION = 4;
 export const DEFAULT_NAV_ORDER: number[][] = [
+  [0, 1, 2, 3],
+  [6, 7, 9],
+  [12, 16],
+  [4, 5],
+];
+export const DEFAULT_NAV_CLOSED: number[] = [0, 1, 2, 3];
+export const LEGACY_V2_CLOSED: number[] = [1, 2, 3];
+export const LEGACY_V3_ORDER: number[][] = [
   [0, 1, 2, 3],
   [6, 7, 9],
   [12],
   [4, 5],
 ];
-export const DEFAULT_NAV_CLOSED: number[] = [0, 1, 2, 3];
-export const LEGACY_V2_CLOSED: number[] = [1, 2, 3];
 export const LEGACY_NAV_ORDER: number[][] = [
   [0, 1, 2, 3],
   [6, 9],
@@ -141,7 +147,7 @@ export function loadNavLayout(raw: string | null | undefined): NavLayout {
       order: [
         [...legacyGroups[0]],
         githubGroup,
-        [...legacyGroups[2]],
+        [12, 16],
         prefsGroup,
       ],
       hidden,
@@ -149,17 +155,19 @@ export function loadNavLayout(raw: string | null | undefined): NavLayout {
     };
   }
 
-  // Case B: v2 / v3 10-item layout — validate each group independently and repair only corrupt parts.
+  // Case B: v2 / v3 / v4 layout — validate each group independently and upgrade [12] -> [12, 16].
   const closed = sanitizeClosed(obj.closed, DEFAULT_NAV_CLOSED);
   const rawVersion = typeof obj.version === "number" ? obj.version : 2;
   if (Array.isArray(rawOrder) && rawOrder.length === DEFAULT_NAV_ORDER.length) {
-    const order = DEFAULT_NAV_ORDER.map((expected, idx) =>
-      sameMemberSet(rawOrder[idx], expected) ? [...rawOrder[idx]] : [...expected],
-    );
-    // Upgrade untouched v2 default (closed [1,2,3]) once to all-collapsed v3 default ([0,1,2,3]).
-    // Never override a user who customized v2 or already runs v3.
+    const order = DEFAULT_NAV_ORDER.map((expected, idx) => {
+      if (sameMemberSet(rawOrder[idx], expected)) return [...rawOrder[idx]];
+      if (idx === 2 && sameMemberSet(rawOrder[idx], [12])) return [12, 16];
+      return [...expected];
+    });
+    // Upgrade untouched v2 default (closed [1,2,3]) once to all-collapsed default ([0,1,2,3]).
+    // Preserve customized v2/v3/v4 closed, hidden, and item orders (while keeping 16 under HF).
     const untouchedV2Default =
-      rawVersion < NAV_LAYOUT_VERSION &&
+      rawVersion < 3 &&
       hidden.length === 0 &&
       order.every((g, idx) => sameExactArray(g, DEFAULT_NAV_ORDER[idx])) &&
       sameExactArray(
