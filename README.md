@@ -60,7 +60,7 @@ For repository backups, select a branch or commit and the paths you want to pres
 
 ## Accounts and request limits
 
-Public downloads work without signing in. For private repositories, open **Accounts**, request a device code and enter it directly on [GitHub](https://github.com/login/device). Review the requested permissions before authorizing. The desktop client uses the **CoderaHub Release Archivist** registration with public client ID `Ov23lik3vMPI99nWvsDM`.
+Public downloads work without signing in. For private repositories, open **Accounts**, request a device code and enter it directly on [GitHub](https://github.com/login/device). Review the requested permissions before authorizing. The desktop client uses the **Codera Repo Downloader** registration with public client ID `Ov23lik3vMPI99nWvsDM`.
 
 Windows protects stored credentials with DPAPI. The app supports multiple accounts, personal access tokens and automatic renewal of eligible OAuth sessions. See [OAuth configuration](OAuth-Configuration.md) for fork registration and [Security](SECURITY.md) for revocation and reporting.
 

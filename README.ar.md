@@ -15,7 +15,7 @@
 
 للتطوير شغّل [Run-Dev.cmd](Run-Dev.cmd) مباشرة. تجد رقم الإصدار والبناء في [Version.json](Versioning/Version.json)، وتاريخ الإصدارات والميزات الأربعين في [سجل التغييرات](Versioning/Changelog.md).
 
-لربط حساب GitHub افتح [دليل إعداد OAuth](OAuth-Configuration.md) وراجع [سياسة الأمان والإبلاغ عن الثغرات](SECURITY.md). يستخدم التطبيق تسجيل **CoderaHub Release Archivist** ومعرّفه العام `Ov23lik3vMPI99nWvsDM` تلقائيًا.
+لربط حساب GitHub افتح [دليل إعداد OAuth](OAuth-Configuration.md) وراجع [سياسة الأمان والإبلاغ عن الثغرات](SECURITY.md). يستخدم التطبيق تسجيل **Codera Repo Downloader** ومعرّفه العام `Ov23lik3vMPI99nWvsDM` تلقائيًا.
 
 ## التحديث الذكي للأرشيف في v0.0.2
 
