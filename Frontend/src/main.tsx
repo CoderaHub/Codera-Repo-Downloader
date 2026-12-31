@@ -580,11 +580,11 @@ function App() {
     [label, title] = useState(""),
     [visibleRows, showMore] = useState(25),
     [finalizing, pack] = useState<Record<string, boolean>>({}),
-    [target, choose] = useState<{ job: Job; path: string } | null>(null);
+    [target, choose] = useState<{ job: Job; path: string; group?: Job[] } | null>(null);
   const info = useRef<HTMLDialogElement>(null),
     removal = useRef<HTMLDialogElement>(null);
   const [paths, setWorkspace] = useState<Record<string, string>>({});
-  const pendingDelete = useRef(new Map<string, boolean>());
+  const pendingDelete = useRef(new Set<string>());
   const busy = active.length > 0,
     packing = busy && active.every((id) => finalizing[id]);
   const batches = [...new Set(queue.map((j) => j.batch))];
@@ -635,36 +635,61 @@ function App() {
     return () => clearInterval(id);
   }, [busy, tab]);
   const removeLabel = l("Remove", "إزالة", "Удалить");
-  function ask(job: Job, path: string) {
-    choose({ job, path });
+  function ask(job: Job, path: string, group?: Job[]) {
+    if (pendingDelete.current.size) return;
+    choose({ job, path, group });
     removal.current?.showModal();
   }
-  async function erase(id: string, files: boolean) {
-    try {
-      await invoke("remove_record", { id, files });
-      await hist.refetch();
-    } catch (e) {
-      note(String(e));
-    }
-  }
+  const [removing, setRemoving] = useState(false);
+  const transfersInFlight = useRef(new Map<string, Promise<void>>());
   async function discard(files: boolean) {
-    if (!target) return;
-    const id = target.job.id;
-    removal.current?.close();
+    if (!target || pendingDelete.current.size) return;
+    const jobs = target.group || [target.job];
+    const removed = new Set<string>();
+    let retained = false;
+    const failures: string[] = [];
+    setRemoving(true);
     power.current = false;
     setShutdown(false);
-    if (active.includes(id)) {
-      pendingDelete.current.set(id, files);
-      try {
-        await invoke("control", { id, action: "cancel" });
-      } catch (e) {
-        pendingDelete.current.delete(id);
-        note(String(e));
+    for (const { id } of jobs) pendingDelete.current.add(id);
+    try {
+      // Mark the entire selection before cancelling. A queued sibling must not
+      // start as soon as the active writer releases its batch slot.
+      for (const { id } of jobs) {
+        if (transfersInFlight.current.has(id))
+          await invoke("control", { id, action: "cancel" });
       }
-    } else {
-      set((s) => ({ queue: s.queue.filter((j) => j.id !== id) }));
-      if (rows.some((h) => h.job.id === id)) await erase(id, files);
+      await Promise.all(jobs.map(j => transfersInFlight.current.get(j.id)));
+      for (const { id, name } of jobs) {
+        try {
+          const kept = await invoke<boolean>("remove_record", { id, files });
+          retained ||= kept;
+          removed.add(id);
+        } catch (error) {
+          failures.push(name + " · " + String(error));
+        }
+      }
+    } catch (error) {
+      failures.push(String(error));
+    } finally {
+      await hist.refetch();
+      for (const { id } of jobs) pendingDelete.current.delete(id);
+      set((s) => {
+        const queue = s.queue.filter(j => !removed.has(j.id));
+        const held = new Set(s.held || []);
+        if (failures.length) held.add(target.job.batch);
+        if (!queue.some(j => j.batch === target.job.batch)) held.delete(target.job.batch);
+        return { queue, held: [...held] };
+      });
+      if (!failures.length && focus === target.job.batch &&
+          !store.getState().queue.some(j => j.batch === focus)) selectBatch("");
+      removal.current?.close();
+      setRemoving(false);
     }
+    note(failures.length ? l("Removal incomplete", "لم تكتمل الإزالة", "Удаление не завершено") + " · " + failures.join(" / ")
+      : !files ? l("Removed from the list. Files kept.", "تمت الإزالة من القائمة واحتُفظ بالملفات.", "Запись удалена. Файлы сохранены.")
+      : retained ? l("Download removed. Unverified or edited files were kept.", "تمت الإزالة مع الاحتفاظ بالملفات المعدّلة أو غير المثبتة الملكية.", "Загрузка удалена. Изменённые или непроверенные файлы сохранены.")
+      : l("Removed the download and its files.", "تمت إزالة التنزيل وملفاته.", "Загрузка и её файлы удалены."));
   }
   function transfers(j: Job, hint = 0) {
     const paused = frozen(j), packing = finalizing[j.id];
@@ -865,6 +890,12 @@ function App() {
       });
   }, [hist.isSuccess, hist.error]);
   const rows = hist.data || [];
+  const projectJobs = focus ? [...new Map([
+    ...rows.filter(h => !h.hiddenHistory && h.job.batch === focus).reverse().map(h => h.job),
+    ...queue.filter(j => j.batch === focus),
+  ].map(j => [j.id, j] as const)).values()] : [];
+
+
   const historyRows = React.useMemo(() => rows.filter((r) => !r.hiddenHistory), [rows]);
   const libraryRows = React.useMemo(() => rows.filter((r) => !r.hiddenLibrary), [rows]);
   useEffect(() => {
@@ -946,10 +977,10 @@ function App() {
     if (!hist.isSuccess) return;
     for (const job of queue) {
       const id = job.id;
+      if (pendingDelete.current.has(id)) continue;
       if (lock.current.has(id)) {
         if (
           !finalizing[id] &&
-          !pendingDelete.current.has(id) &&
           frozen(job) !== suspended.current.has(id)
         ) {
           const stop = frozen(job);
@@ -966,7 +997,7 @@ function App() {
       lock.current.add(id);
       running((old) => [...old, id]);
       const done = rows.some((h) => h.job.id === job.id && h.state === "done");
-      (done ? Promise.resolve() : startTransfer(job))
+      const worker = (done ? Promise.resolve() : startTransfer(job))
         .catch((e) => {
           power.current = false;
           setShutdown(false);
@@ -982,16 +1013,10 @@ function App() {
             );
         })
         .finally(async () => {
-          if (removal.current?.dataset.job === job.id) removal.current.close();
-          const refreshed = await hist.refetch();
-          if (pendingDelete.current.has(job.id)) {
-            const files = pendingDelete.current.get(job.id)!;
-            pendingDelete.current.delete(job.id);
-            if (refreshed.data?.some((h) => h.job.id === job.id))
-              await erase(job.id, files);
-          }
+          await hist.refetch();
+          transfersInFlight.current.delete(id);
           suspended.current.delete(id);
-          set((s) => ({
+          if (!pendingDelete.current.has(id)) set((s) => ({
             queue: s.queue.filter((q) => q.id !== id),
             held: s.queue.some((q) => q.batch === job.batch && q.id !== id)
               ? s.held
@@ -1008,6 +1033,7 @@ function App() {
             invoke("shutdown_after_queue").catch((e) => note(String(e)));
           }
         });
+      transfersInFlight.current.set(id, worker);
     }
   }, [queue, limit, held, hist.isSuccess, paused]);
   const nav = [
@@ -1820,44 +1846,35 @@ function App() {
           <button className="primary">{l("Close", "إغلاق", "Закрыть")}</button>
         </form>
       </dialog>
-      <dialog ref={removal} data-job={target?.job.id}>
-        <h2>
-          {removeLabel} · {target?.job.name}
-        </h2>
-        <p dir="ltr">
-          {target && active.includes(target.job.id) && paths[target.job.id]
-            ? paths[target.job.id]
-            : target?.path}
-        </p>
-        <p>
-          {l(
-            "Removal stops this download. Disk deletion permanently removes only this release, including partial files.",
-            "الإزالة توقف هذا التنزيل. الحذف من القرص يزيل ملفات هذا الإصدار فقط نهائيًا، بما فيها الأجزاء غير المكتملة.",
-            "Загрузка остановится. Удаление с диска навсегда удаляет только этот релиз, включая неполные файлы.",
-          )}
-        </p>
-        <div className="wrap">
-          <button onClick={() => removal.current?.close()}>
+      <dialog ref={removal} className="remove-dialog" aria-labelledby="remove-title"
+        aria-busy={removing} onCancel={e => { if (removing) e.preventDefault(); }}>
+        <h2 id="remove-title"><Trash2 size={23} /> {target?.group
+          ? l("Remove project", "إزالة المشروع", "Удалить проект")
+          : l("Remove download", "إزالة التنزيل", "Удалить загрузку")}</h2>
+        <div className="remove-context">
+          <strong><bdi>{target?.group ? target.job.repo : target?.job.name}</bdi></strong>
+          {target?.group && <span>{l("Downloads", "التنزيلات", "Загрузки")} · {target.group.length}</span>}
+          <bdi>{target && (target.group
+            ? rows.find(h => h.job.batch === target.job.batch)?.root
+            : rows.find(h => h.job.id === target.job.id)?.result?.path || paths[target.job.id] || target.path)
+            || l("No output path recorded yet", "لم يُسجَّل مسار لهذا التنزيل بعد", "Путь загрузки пока неизвестен")}</bdi>
+        </div>
+        <p>{l(
+          "Both choices stop the selected downloads and remove their records. Disk deletion is permanent and includes partial files and temporary archives. Other projects and untracked files are protected.",
+          "الخياران يوقفان التنزيلات المحددة ويزيلان سجلاتها. الحذف من القرص نهائي ويشمل الأجزاء غير المكتملة والأرشيفات المؤقتة. تُحفظ المشاريع الأخرى والملفات غير التابعة للتنزيل.",
+          "Оба варианта остановят выбранные загрузки и удалят записи. Удаление с диска необратимо и включает части файлов и временные архивы. Другие проекты и посторонние файлы сохраняются.",
+        )}</p>
+        {removing && <p role="status">{l("Waiting for writes to finish and checking files…", "جارٍ انتظار انتهاء الكتابة وفحص الملفات…", "Ожидание записи и проверка файлов…")}</p>}
+        <div className="remove-actions">
+          <button disabled={removing} onClick={() => removal.current?.close()}>
             {l("Cancel", "رجوع", "Отмена")}
           </button>
-          <button onClick={() => discard(false)}>
-            {l("Remove from list", "إزالة من القائمة فقط", "Убрать из списка")}
+          <button disabled={removing} onClick={() => discard(false)}>
+            {l("Remove from list only · keep files", "إزالة من القائمة فقط مع الاحتفاظ بالملفات", "Убрать из списка и сохранить файлы")}
           </button>
-          {target &&
-            ((active.includes(target.job.id) &&
-              paths[target.job.id] &&
-              !finalizing[target.job.id]) ||
-              rows.some(
-                (h) => h.job.id === target.job.id && !active.includes(h.job.id),
-              )) && (
-              <button className="danger" onClick={() => discard(true)}>
-                {l(
-                  "Delete release from disk",
-                  "حذف الإصدار من القرص",
-                  "Удалить с диска",
-                )}
-              </button>
-            )}
+          <button disabled={removing} className="danger" onClick={() => discard(true)}>
+            <Trash2 size={17} /> {l("Remove and delete files", "إزالة وحذف الملفات من القرص", "Удалить запись и файлы")}
+          </button>
         </div>
       </dialog>
       <TitleBar
@@ -2430,6 +2447,11 @@ function App() {
                   </bdi>
                 </h2>
               )}
+              {projectJobs.length > 1 && (
+                <button disabled={removing} onClick={() => ask(projectJobs[0], projectJobs[0].dir, projectJobs)}>
+                  <Trash2 size={16} /> {l("Remove project", "إزالة المشروع", "Удалить проект")}
+                </button>
+              )}
               {queue.length > 0 && (
                 <label className="check">
                   <input
@@ -2518,13 +2540,13 @@ function App() {
                         </button>
                       )}
                       <button
-                        disabled={!!finalizing[j.id]}
+                        disabled={removing}
                         title={removeLabel}
+                        aria-label={removeLabel + " · " + j.name}
                         onClick={() =>
                           ask(
                             j,
-                            rows.find((h) => h.job.id === j.id)?.folder ||
-                              j.dir,
+                            rows.find((h) => h.job.id === j.id)?.folder || "",
                           )
                         }
                       >
