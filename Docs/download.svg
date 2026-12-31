@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="204" height="42" viewBox="0 0 204 42" role="img" aria-label="Download for Windows">
+  <defs><linearGradient id="fill" x2="100%" y2="80%"><stop stop-color="#08634f"/><stop offset="1" stop-color="#06786c"/></linearGradient></defs>
+  <rect width="204" height="42" rx="10" fill="url(#fill)"/>
+  <path transform="translate(14 11) scale(.83)" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+  <text x="43" y="26" fill="white" font-family="Arial, sans-serif" font-size="14" font-weight="bold">Download for Windows</text>
+</svg>

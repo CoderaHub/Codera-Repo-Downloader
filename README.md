@@ -1,12 +1,40 @@
-# Codera Repo Downloader
+<p align="center">
+  <img src="Frontend/public/archivist.png" width="96" alt="">
+</p>
 
-**Windows desktop application** · v0.0.4 · Build 26123103 · English, Arabic and Russian
+<h1 align="center">Codera Repo Downloader</h1>
 
-[Download for Windows](https://github.com/CoderaHub/Codera-Repo-Downloader/releases/latest) · [Get started](#get-started) · [Build from source](#build-from-source) · [Documentation](Docs/README.md) · [User Guide (AR/EN/RU)](Docs/User-Guide/README.md) · [Account setup](Docs/OAuth-Configuration.md) · [Security](SECURITY.md) · [الدليل العربي](Docs/README.ar.md)
+<p align="center"><strong>Download GitHub releases and Hugging Face files. Keep your local archives up to date.</strong></p>
+<p align="center">Windows x64 &nbsp; · &nbsp; v0.0.4 &nbsp; · &nbsp; Build 26123103 &nbsp; · &nbsp; English / العربية / Русский</p>
 
-Download GitHub releases, source snapshots and selected Hugging Face files from one Windows workspace. Both services share a queue and a searchable library. Credentials and network requests stay separate.
+<p align="center">
+  <a href="https://github.com/CoderaHub/Codera-Repo-Downloader/releases/latest"><img src="Docs/download.svg" alt="Download for Windows" height="42"></a>&nbsp;
+  <a href="#get-started"><img src="Docs/start.svg" alt="Get Started" height="42"></a>&nbsp;
+  <a href="Docs/User-Guide/README.md"><img src="Docs/guide.svg" alt="User Guide" height="42"></a>
+</p>
 
-![Codera Repo Downloader v0.0.4 on Windows](Frontend/cover.png)
+<p align="center">
+  <a href="https://coderahub.github.io/codera-repo-downloader.html">Website</a> &nbsp; · &nbsp;
+  <a href="Docs/README.md">Documentation</a> &nbsp; · &nbsp;
+  <a href="#build-from-source">Build from Source</a> &nbsp; · &nbsp;
+  <a href="Docs/OAuth-Configuration.md">Accounts</a> &nbsp; · &nbsp;
+  <a href="SECURITY.md">Security</a> &nbsp; · &nbsp;
+  <a href="Docs/README.ar.md">الدليل العربي</a>
+</p>
+
+![Codera Repo Downloader v0.0.4 home screen with the compact sidebar](Docs/home-v0.0.4.png)
+
+## Get Started
+
+Choose **[Portable](https://github.com/CoderaHub/Codera-Repo-Downloader/releases/download/v0.0.4/Codera.Repo.Downloader.v0.0.4.Build.26123103.exe)** to run a single file or **[Installer](https://github.com/CoderaHub/Codera-Repo-Downloader/releases/download/v0.0.4/Codera-Repo-Downloader-26123103-Windows-x64-Setup.exe)** for a Start menu shortcut. Both downloads include WebView2 and support Intel and AMD x64 processors. Allow 1.1 GiB for first launch. The packages are unsigned. [Check the SHA-256 files](https://github.com/CoderaHub/Codera-Repo-Downloader/releases/tag/v0.0.4) before running them.
+
+1. **Paste a link.** Open **New Download** and enter a GitHub or Hugging Face URL.
+2. **Choose what to keep.** Select a folder, click **Analyze** and review the files. For GitHub, choose the latest stable release, a tag or a range of versions.
+3. **Follow the transfer.** Start the download and open **Queue**. Source archive sizes can remain unknown until the server provides them.
+4. **Return to your library.** Open **Library** to verify the result and review changes when a new version appears.
+
+> [!TIP]
+> Already have a download folder? Link it in **Library** and check it before starting a new transfer. Matching files can be reused, including files you downloaded manually.
 
 ## Choose a source
 
@@ -18,17 +46,9 @@ Download GitHub releases, source snapshots and selected Hugging Face files from 
 - From **Library**, use **Import / Link Folder**, **Verify** (read-only), **Update** (smart diff across matched, new, missing, corrupted, changed, modified, conflicted, extra, removed, and unverifiable files), **Repair** (pinned revision), **Open Folder**, and **Organize Existing Repository** (safe crash-recoverable wrapper flattening with streaming SHA-256 verification and zero bytes re-downloaded). All four sidebar sections start collapsed by default and remember the user's last expanded/collapsed selection.
 - To index a local snapshot, choose its exact directory and revision, select files and enable **Verify and import destination**. No missing files are downloaded in this mode.
 - Choose **Update** in Library to review the last selection. Matching content can be reused after verification. Previous snapshots are preserved. The watchlist checks branches while the application is running.
-- Public access requires no token. For gated repositories obtain permission from the publisher and use a read token in **Settings → Accounts**. Windows protection is used for saved tokens. The optional hf command line client requires a separate installation, compatible layout (not direct/short/ref modes), full commit ID and unlimited speed.
+- Public access requires no token. For gated repositories obtain permission from the publisher and use a read token in **Accounts**. Windows protection is used for saved tokens. The optional hf command line client requires a separate installation, compatible layout (not direct/short/ref modes), full commit ID and unlimited speed.
 
-**Activity** groups history, statistics, logs and reports. **GitHub** groups Repositories, Watchlist and Developer Tools. **Preferences** groups Presets and Settings. The **Toggle Sidebar** button sits next to **Menu** in the toolbar row. Projects show platform icons and localized type badges (Repository, Model, Dataset, Space) without internal prefixes. Binary sizes use unified base-1024 units (B, KiB, MiB, GiB, TiB) with two decimal places above bytes. GitHub repositories without published releases default to `{ProjectName} - Source`. Multi-file transfers display a collapsible folder tree, pinned active files, stabilized ETA, live project tab progress across pages, and persisted post-download summaries (start/end time, total and active transfer duration, average speed).
-
-## Get started
-
-1. Open **New download** and paste a GitHub repository, release page or public release file URL.
-2. Pick a destination and a download profile. Choose the latest stable version, a specific tag or a range of releases.
-3. Select the platforms and file types you need. Set separate rules for stable versions and pre-releases.
-4. Select **Analyze**. Review the matching files, available space and known sizes. Source archives may have an unknown size until transfer begins.
-5. Start the download. Open **Queue** to follow each project and **Library** to inspect the completed archives.
+**Workspace** includes History, Statistics, Logs and Reports. **GitHub** groups Repositories, Watchlist and Developer Tools. **Hugging Face** includes Hub Explorer and its own watchlist. **Preferences** includes Presets and Settings. The **Toggle Sidebar** button sits next to **Menu** in the toolbar row. Projects show platform icons and localized type badges (Repository, Model, Dataset, Space) without internal prefixes. Binary sizes use unified base-1024 units (B, KiB, MiB, GiB, TiB) with two decimal places above bytes. GitHub repositories without published releases default to `{ProjectName} - Source`. Multi-file transfers display a collapsible folder tree, pinned active files, stabilized ETA, live project tab progress across pages, and persisted post-download summaries (start/end time, total and active transfer duration, average speed).
 
 **Example** · Keep Windows builds and source code for stable releases, but only source snapshots for pre-releases. Enable a separate folder per version to keep the release link and notes alongside its files.
 
@@ -42,8 +62,6 @@ Open **Library → Update** for a saved project or **Smart Archive Update** for 
 - In the portable app, **Create folder shortcut** adds a Windows shortcut pointing to the current executable. Opening it loads the folder for review without starting a download. If you move the executable, recreate the shortcut.
 
 ## Inside the workspace
-
-![The in-app guide connects fifteen topics in the Windows workspace](Frontend/guide.png)
 
 | Area | What you can do |
 |:---:|:---:|
