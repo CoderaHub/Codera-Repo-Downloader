@@ -298,6 +298,7 @@ pub(super) async fn fetch(
     lanes: usize,
     limit: u64,
 ) -> Result<String> {
+    ensure!(official(&Url::parse(&a.url)?), "Untrusted host");
     let source = a.source && a.size == 0;
     let estimate = std::sync::atomic::AtomicU64::new(if source {
         estimate::hint(&j.batch).unwrap_or(0)
@@ -336,7 +337,6 @@ async fn controlled(
     control: impl Fn() -> String,
     mut emit: impl FnMut(&str, u64, u64, u64, u64),
 ) -> Result<String> {
-    ensure!(official(&Url::parse(&a.url)?), "Untrusted host");
     loop {
         match control().as_str() {
             "pause" => {

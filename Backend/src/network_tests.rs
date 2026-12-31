@@ -313,4 +313,45 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn cancel_during_stalled_stream_releases_partial_for_immediate_removal() -> Result<()> {
+        let folder = new_dir(&std::env::temp_dir(), "cancel-stream")?;
+        let output = folder.join("Source.zip");
+        let part = folder.join(".Source.zip.partial");
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let a = Asset {
+            name: "Source.zip".into(), size: 0, source: true, selected: true,
+            digest: String::new(), url: format!("http://{}/snapshot", listener.local_addr()?),
+        };
+        let server = std::thread::spawn(move || -> std::io::Result<()> {
+            let (mut socket, _) = listener.accept()?;
+            let mut request = [0; 4096];
+            let _ = socket.read(&mut request)?;
+            write!(socket, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n4\r\ntest\r\n")?;
+            socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let _ = socket.read(&mut request);
+            Ok(())
+        });
+        let c = Client::builder().no_proxy().build()?;
+        let result = tokio::time::timeout(Duration::from_secs(5), controlled(
+            &c, &a, &output, 1, 0,
+            || if part.metadata().is_ok_and(|m| m.len() == 4) { "cancel".into() } else { String::new() },
+            |_, _, _, _, _| {},
+        )).await?;
+        assert_eq!(result.unwrap_err().to_string(), "Cancelled");
+        assert_eq!(fs::read(&part)?, b"test");
+        assert!(!output.exists());
+        let row = json!({
+            "root":folder.parent().unwrap(), "folder":folder, "state":"cancelled",
+            "job":{"name":"snapshot","batch":"group","id":"test","repo":"a/b","home":"","branch":"main",
+                "dir":folder.parent().unwrap(),"docs":false,"links":false,"ar":false,"engine":"none",
+                "speed":0,"parallel":1,"r":{"pre":false,"latest":false,"body":"","date":"",
+                "tag":"no-published-release","files":[a]}}
+        });
+        removal::delete_output(&row)?;
+        assert!(!folder.exists());
+        server.join().unwrap()?;
+        Ok(())
+    }
+
 }
