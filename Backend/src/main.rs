@@ -258,6 +258,8 @@ fn verify(path: &Path, a: &Asset) -> Result<String> {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Job {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    hub: Option<hf::Spec>,
     #[serde(default)]
     project_name: String,
     #[serde(default)]
@@ -1053,7 +1055,7 @@ async fn run_job(app: tauri::AppHandle, job: Job, source_estimate: Option<u64>) 
     if let Some(n) = source_estimate.filter(|n| *n > 0 && job.r.tag == "no-published-release") {
         estimate::remember(&job.batch, n);
     }
-    let result = process(&app, &job).await;
+    let result = providers::run(&app, &job).await;
     app.state::<Control>().0.lock().unwrap().remove(&job.id);
     result.map_err(|e| format!("{e:#}"))
 }
@@ -1113,6 +1115,10 @@ mod direct;
 mod maintenance;
 mod repository;
 mod hub;
+#[path="providers/huggingface/mod.rs"]
+mod hf;
+#[path="core/providers.rs"]
+mod providers;
 mod watch;
 mod webview;
 #[cfg(feature = "portable")]
@@ -1174,7 +1180,7 @@ fn main() {
         })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            hub::hub_transfer,
+            hf::hub_api, providers::migrate_hub,
             smart::smart_launch, smart::smart_shortcut, smart::smart_scan, smart::smart_apply, smart::smart_origin,
             catalog::catalog_change,
             accounts::account,

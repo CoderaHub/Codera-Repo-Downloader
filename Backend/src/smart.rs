@@ -504,6 +504,7 @@ async fn update(
         let folder = folder.context("No free destination")?;
         let name = folder.file_name().unwrap().to_string_lossy().into_owned();
         let job = Job {
+            hub: None,
             project_name: label.clone(),
             eco: true,
             html: false,

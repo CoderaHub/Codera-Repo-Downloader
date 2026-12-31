@@ -113,6 +113,7 @@ pub async fn run(app: tauri::AppHandle, args: Vec<String>) -> Result<()> {
         }
         let id = uuid::Uuid::new_v4().to_string();
         let job = Job {
+            hub: None,
             project_name: String::new(),
             eco,
             html: true,

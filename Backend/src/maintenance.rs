@@ -9,6 +9,7 @@ fn escape(v: &str) -> String {
 }
 
 pub fn verify_row(row: &Value) -> Result<()> {
+    if !row["job"]["hub"].is_null() {return hf::verify_row(row)}
     let data = &row["result"];
     let path = PathBuf::from(s(data, "path"));
     ensure!(

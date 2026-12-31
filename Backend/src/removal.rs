@@ -204,7 +204,9 @@ fn remove_saved(db: &rusqlite::Connection, id: &str, files: bool) -> Result<bool
     };
     let row: Value = serde_json::from_str(&data)?;
     let mut retained = false;
-    if files {
+    if files && !row["job"]["hub"].is_null() {
+        retained=hf::remove(db,&row)?;
+    } else if files {
         let root = PathBuf::from(s(&row, "root"));
         let shared: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM history WHERE id<>?1 AND json_extract(body,'$.root')=?2 COLLATE NOCASE)",
