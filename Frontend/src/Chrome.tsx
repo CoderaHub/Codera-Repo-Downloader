@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  BookOpen,
+  UserRound, BookOpen,
   Check,
   Languages,
   Info,
@@ -17,7 +17,7 @@ import {
 export function TitleBar({
   gradient,
   guide,
-  guideOpen,
+  guideOpen, accounts,
 
   about,
   dark,
@@ -25,7 +25,7 @@ export function TitleBar({
 }: {
   gradient: GradientState;
   guide: () => void;
-  guideOpen: boolean;
+  guideOpen: boolean; accounts:()=>void;
 
   about: () => void;
   dark: boolean;
@@ -76,6 +76,7 @@ export function TitleBar({
           v{import.meta.env.VITE_APP_VERSION}
         </button>
       </div>
+      <button title={l("Accounts","الحسابات","Аккаунты")} onClick={accounts}><UserRound size={21}/></button>
       <GradientPicker {...gradient} />
       <details ref={menu} className="languages">
         <summary aria-label={l("Language", "اللغة", "Язык")}>

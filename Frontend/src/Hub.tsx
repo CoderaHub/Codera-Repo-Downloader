@@ -1,163 +1,891 @@
 import { useEffect, useRef, useState } from "react";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { Search, Star, FolderOpen, Download, ChevronRight, ShieldCheck } from "lucide-react";
+import type { Job, Config } from "./main";
+import "./Platforms.css";
 
-type Preview = { sha: string; bytes: number; count: number; hf: boolean; folder: string; sample: string[] };
-
-type Status = "queued"|"active"|"paused"|"cancelled"|"failed"|"done";
-type Job = {
-  id:string; url:string; revision:string; include:string; exclude:string;
-  dir:string; cli:boolean; total:number; status:Status; time:number; result?:string;
+type L = (en: string, ar: string, ru: string) => string;
+const types = ["models", "datasets", "spaces"] as const;
+type Kind = (typeof types)[number];
+export type HubSpec = {
+  repo: string;
+  kind: Kind;
+  revision: string;
+  account: string;
+  cli: boolean;
+  folder: string;
+  import: boolean;
+  include?: string;
+  exclude?: string;
 };
-const storage = "archivist.hub.v1";
-function restore():Job[] {
-  try {
-    return JSON.parse(localStorage.getItem(storage) || "[]").map((j:Job)=>
-      ["active","queued"].includes(j.status) ? {...j,status:"paused"} : j);
-  } catch { return []; }
+type FileInfo = { name: string; digest: string; size: number; safe: boolean };
+type Preview = { revision: string; files: FileInfo[]; free: number; license?: unknown; gated?: boolean | string };
+type Hit = { id: string; likes: number; downloads: number };
+type Bookmark = { spec: HubSpec; pin: string; latest?: string; error?: boolean };
+const call = <T,>(action: string, request: object = {}) => invoke<T>("hub_api", { action, request });
+const bytes = (n: number) => {
+  const k = Math.max(0, Math.min(4, Math.floor(Math.log(n || 1) / Math.log(1024))));
+  return (n / 1024 ** k).toFixed(k ? 2 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][k];
+};
+function home(kind: Kind, repo: string) {
+  return "https://huggingface.co/" + (kind === "models" ? "" : kind + "/") + repo;
 }
-const size = (n:number) => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KiB" : (n/1048576).toFixed(2)+" MiB";
-type Props = { dir:string; tab:number; held:boolean; onPending:(n:number)=>void; l:(en:string,ar:string,ru:string)=>string };
-export function Hub({ dir, l, tab, held, onPending }:Props) {
-  const [jobs,setJobs]=useState(restore);
-  const [token,auth]=useState("");
-  const [meter,measure]=useState({bytes:0,speed:0,file:""});
-  const stop=useRef<Status|null>(null);
-  const lock=useRef(false);
-  const [stopping,setStopping]=useState(false);
-  const [storageError,setStorageError]=useState(false);
-  const pending=jobs.filter(j=>["queued","active","paused"].includes(j.status));
-  useEffect(()=>{
-    onPending(pending.length);
-    try { localStorage.setItem(storage,JSON.stringify(jobs)); setStorageError(false); }
-    catch { setStorageError(true); }
-  },[jobs]);
-  function update(id:string, status:Status, result?:string) {
-    setJobs(list=>list.map(j=>j.id===id ? {...j,status,result,time:Date.now()} : j));
+export function isHub(url: string) {
+  return /^(?:https:\/\/)?huggingface\.co\//i.test(url.trim());
+}
+function parse(url: string, kind: Kind = "models") {
+  let repo = url.trim(),
+    revision = "",
+    file = "";
+  if (isHub(repo)) {
+    const u = new URL(/^https:/i.test(repo) ? repo : "https://" + repo);
+    const p = u.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    kind = p[0] === "datasets" || p[0] === "spaces" ? (p.shift() as Kind) : "models";
+    const at = p.length > 2 ? p.findIndex((v, i) => i > 0 && ["tree", "blob", "resolve"].includes(v)) : -1;
+    if (at > 0) {
+      revision = p[at + 1];
+      file = p.slice(at + 2).join("/");
+      p.splice(at);
+    }
+    repo = p.join("/");
   }
-  async function interrupt(id:string, status:Status) {
-    stop.current=status;
-    setStopping(true);
-    try { await invoke("hub_transfer",{request:{id,stop:true},progress:new Channel<string>()}); }
-    catch(e) { stop.current=null; setStopping(false);report(String(e)); }
-  }
-  const [form, set] = useState({ url:"", revision:"", include:"", exclude:"" });
-  const [folder, choose] = useState("");
-  const [preview, show] = useState<Preview>();
-  const [busy, wait] = useState(false);
-  const [cli, useCli] = useState(false);
-  const [log, report] = useState("");
-  useEffect(()=>{
-    const job=jobs.find(j=>j.status==="queued");
-    if (!job || held || lock.current || busy) return;
-    lock.current=true;
-    stop.current=null;
-    update(job.id,"active");
-    measure({bytes:0,speed:0,file:""});
-    const progress=new Channel<string>();
-    let last=-1, time=performance.now();
-    progress.onmessage=line=>{
-      if(line==="!stop"){stop.current=null;setStopping(false);return;}
-      if(!line.startsWith("@")) {measure(m=>({...m,file:line}));return;}
-      const bytes=Math.min(job.total,Number(line.slice(1)));
-      const now=performance.now();
-      const speed=last<0 || now-time<150 ? 0 : Math.max(0,1000*(bytes-last)/(now-time));
-      last=bytes;time=now;
-      measure(m=>({...m,bytes,speed}));
-    };
-    invoke<string>("hub_transfer",{request:{...job,download:true,token:token.trim()},progress})
-      .then(result=>update(job.id,"done",result.replace(/^OK /,"")))
-      .catch(err=>String(err)==="Stopped" ? update(job.id,stop.current || "paused") : update(job.id,"failed",String(err)))
-      .finally(()=>{lock.current=false;setStopping(false);});
-  },[jobs,held,busy]);
-  function enqueue(){
-    if(!preview)return;
-    const job:Job={...form,id:crypto.randomUUID(),revision:preview.sha,dir:folder||dir,cli,total:preview.bytes,status:"queued",time:Date.now()};
-    setJobs(old=>[...old,job]);
-    show(undefined);
-    report(l("Added to queue","أُضيف إلى قائمة الانتظار","Добавлено в очередь"));
-  }
-  const states:Record<Status,string>={
-    active:l("Downloading","جارٍ التنزيل","Загрузка"), queued:l("Queued","بانتظار التنزيل","В очереди"),
-    paused:l("Paused","متوقف مؤقتًا","Приостановлено"), cancelled:l("Cancelled","ملغى","Отменено"),
-    failed:l("Failed","تعذّر التنزيل","Ошибка"),done:l("Verified","تم التحقق","Проверено")
+  if (!/^[\w.-]+(\/[\w.-]+)?$/.test(repo)) throw Error("Hugging Face · owner/repository");
+  return { repo, kind, revision, file };
+}
+function makeJob(
+  config: Config,
+  h: HubSpec,
+  files: FileInfo[],
+  zip: boolean,
+  id: string = crypto.randomUUID(),
+): Job {
+  return {
+    ...config,
+    id,
+    batch: id,
+    hub: h,
+    repo: "hf/" + h.kind + "/" + h.repo,
+    home: home(h.kind, h.repo),
+    name: h.repo,
+    branch: h.revision,
+    engine: zip ? "zip" : "none",
+    ar: false,
+    r: {
+      tag: h.revision,
+      date: new Date().toISOString(),
+      pre: false,
+      latest: true,
+      body: "",
+      files: files.map(({ name, size, digest }) => ({
+        name,
+        size,
+        digest,
+        url: "",
+        source: false,
+        selected: true,
+      })),
+    },
   };
-  const visible=tab===2 ? jobs.filter(j=>j.status==="done").reverse() :
-    tab===3 ? jobs.filter(j=>!pending.includes(j)).reverse() : pending;
-  const records=visible.length>0 && <section className="card" style={{display:"grid",gap:12,padding:16,marginBlock:12,minWidth:0}}>
-    <strong>Hugging Face · {visible.length}</strong>
-    {visible.map(j=><article key={j.id} style={{display:"grid",gap:8,overflowWrap:"anywhere",borderTop:"1px solid currentColor",paddingTop:12}}>
-      <bdi>{j.url.replace("https://huggingface.co/","")} · {j.revision.slice(0,8)} · {size(j.total)} · {j.cli?"hf":"curl"}</bdi>
-      <small>{states[j.status]} · {new Date(j.time).toLocaleString()} · <bdi>{j.include || "*"} {j.exclude && "− "+j.exclude}</bdi></small>
-      {j.status==="active" && <>
-        <progress style={{width:"100%"}} value={meter.bytes} max={j.total||1}/>
-        <bdi>{meter.file} · {size(meter.bytes)} / {size(j.total)} · {size(meter.speed)}/s · {meter.speed ? Math.ceil((j.total-meter.bytes)/meter.speed)+" s" : "—"}</bdi>
-      </>}
-      {j.result && <bdi>{j.result}</bdi>}
-      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        {j.status==="active" && <button disabled={stopping} onClick={()=>interrupt(j.id,"paused")}>{l("Pause","إيقاف مؤقت","Пауза")}</button>}
-        {j.status==="queued" && <button onClick={()=>update(j.id,"paused")}>{l("Hold","تعليق","Пауза")}</button>}
-        {pending.includes(j) && <button disabled={stopping} onClick={()=>j.status==="active"?interrupt(j.id,"cancelled"):update(j.id,"cancelled")}>{l("Cancel","إلغاء","Отменить")}</button>}
-        {["paused","failed","cancelled"].includes(j.status) && <button onClick={()=>update(j.id,"queued")}>{l("Resume","استكمال","Продолжить")}</button>}
-        {j.status==="done" && <button onClick={()=>navigator.clipboard.writeText(j.result||"")}>{l("Copy path","نسخ المسار","Копировать путь")}</button>}
-        {!pending.includes(j) && <button onClick={()=>setJobs(old=>old.filter(x=>x.id!==j.id))}>{l("Forget record only","حذف السجل فقط","Удалить только запись")}</button>}
-      </div>
-    </article>)}
-  </section>;
-  if (![1,2,3,12].includes(tab)) return null;
-  const warning=storageError && <p role="alert">{l("History could not be saved","تعذّر حفظ السجل","Не удалось сохранить историю")}</p>;
-  if(tab!==12)return <>{warning}{records}</>;
-  async function run() {
-    wait(true);
-    report(l("Connecting…","جارٍ الاتصال…","Подключение…"));
-    const progress = new Channel<string>();
-    progress.onmessage = report;
-    try {
-      const request={...form,id:crypto.randomUUID(),token:token.trim(),download:false};
-      const result=await invoke<string>("hub_transfer",{request,progress});
+}
+export async function migrate(config: Config) {
+  const raw = localStorage.getItem("archivist.hub.v1");
+  if (!raw || raw === "[]") return;
+  type Legacy = {
+    id: string;
+    url: string;
+    revision: string;
+    dir: string;
+    cli: boolean;
+    include: string;
+    exclude: string;
+    time: number;
+    result?: string;
+    total: number;
+    status: string;
+  };
+  const entries = (JSON.parse(raw) as Legacy[]).map((old) => {
+    const { kind, repo } = parse(old.url);
+    const job = makeJob(
+      { ...config, dir: old.dir },
       {
-        const info:Preview = JSON.parse(result);
-        show(info);
-        if (!info.hf) useCli(false);
-        report("");
-      }
-    } catch (error) { report(String(error)); }
-    finally { wait(false); }
+        kind,
+        repo,
+        revision: old.revision,
+        account: "",
+        cli: old.cli,
+        folder: "",
+        import: false,
+        include: old.include,
+        exclude: old.exclude,
+      },
+      [],
+      false,
+      old.id,
+    );
+    return {
+      job,
+      state: ["done", "failed", "cancelled"].includes(old.status) ? old.status : "paused",
+      path: old.status === "done" ? old.result || old.dir : old.dir,
+      time: Math.floor(old.time / 1000),
+      bytes: old.total,
+    };
+  });
+  await invoke("migrate_hub", { entries });
+}
+function match(text: string, patterns = "") {
+  return patterns
+    .split(/[,;\n]/)
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .some((p) => {
+      if (!/[*?]/.test(p)) return text.toLowerCase().includes(p.toLowerCase());
+      const escaped = p
+        .replace(/[.+^$(){}|[\]\\]/g, "\\$&")
+        .replace(/\*/g, ".*")
+        .replace(/\?/g, ".");
+      return new RegExp("^" + escaped + "$", "i").test(text);
+    });
+}
+export function HubAccounts({ l, account, select }: { l: L; account: string; select: (s: string) => void }) {
+  const [users, setUsers] = useState<string[]>([]),
+    [remember, save] = useState(false),
+    [error, note] = useState(""),
+    [busy, wait] = useState(false);
+  const secret = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    call<string[]>("accounts")
+      .then(setUsers)
+      .catch((e) => note(String(e)));
+  }, []);
+  async function change(login: boolean) {
+    wait(true);
+    note("");
+    try {
+      const token = secret.current?.value.trim();
+      if (secret.current) secret.current.value = "";
+      const name = await call<string>(login ? "login" : "logout", login ? { token, remember } : { account });
+      select(login ? name : "");
+      setUsers(await call<string[]>("accounts"));
+    } catch (e) {
+      note(String(e));
+    } finally {
+      wait(false);
+    }
   }
-  const field = (key:keyof typeof form, label:string, hint:string) =>
-    <label style={{display:"grid",gap:6}}>{label}
-      <input dir="ltr" disabled={busy} placeholder={hint} value={form[key]}
-        onChange={e=>{set({...form,[key]:e.target.value});show(undefined);report("");}} />
-    </label>;
-  return <>{warning}<section className="card" style={{display:"grid",gap:16,padding:20,overflowWrap:"anywhere"}}>
-    <strong>{l("Models, datasets and spaces","النماذج ومجموعات البيانات والتطبيقات ","Модели, наборы данных и приложения")}</strong>
-    <label style={{display:"grid",gap:6}}>{l("Read token · session only","رمز قراءة اختياري للجلسة فقط","Токен чтения на сеанс")}
-      <input type="password" dir="ltr" autoComplete="off" value={token} onChange={e=>{auth(e.target.value);show(undefined);}} placeholder="hf_…" />
-    </label>
-    {field("url",l("Repository URL","رابط المستودع","Ссылка"),"https://huggingface.co/TelegramMessenger/TinyASR")}
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12}}>
-      {field("revision",l("Revision","المراجعة","Ревизия"),"main")}
-      {field("include",l("Include","تضمين","Включить"),"models/*")}
-      {field("exclude",l("Exclude","استبعاد","Исключить"),"*.bin")}
+  return (
+    <section>
+      <h2>Hugging Face</h2>
+      <div className="wrap controls">
+        <select aria-label="Hugging Face" value={account} onChange={(e) => select(e.target.value)}>
+          <option value="">{l("Public access", "وصول عام", "Публичный доступ")}</option>
+          {users.map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <button disabled={!account || busy} onClick={() => change(false)}>
+          {l("Sign out", "خروج", "Выйти")}
+        </button>
+      </div>
+      <div className="wrap controls">
+        <input
+          ref={secret}
+          dir="ltr"
+          type="password"
+          autoComplete="off"
+          placeholder={l("Read token", "رمز القراءة", "Токен чтения")}
+        />
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => save(e.target.checked)} />
+          {l("Remember on Windows", "تذكر على ويندوز", "Сохранить в Windows")}
+        </label>
+        <button disabled={busy} onClick={() => change(true)}>
+          {l("Sign in", "تسجيل الدخول", "Войти")}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+type Props = {
+  validTime: boolean;
+  l: L;
+  visible: boolean;
+  explore: boolean;
+  config: Config;
+  url: string;
+  setUrl: (url: string) => void;
+  completed: Job[];
+  patch: (s: Partial<Config>) => void;
+  submit: (j: Job) => boolean;
+  account: string;
+  accounts: () => void;
+  previous?: Job;
+  clear: () => void;
+};
+function stored<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function Hub({
+  validTime,
+  completed,
+  l,
+  visible,
+  explore,
+  config,
+  url,
+  setUrl,
+  patch,
+  submit,
+  account,
+  accounts,
+  previous,
+  clear,
+}: Props) {
+  const [kind, choose] = useState<Kind>("models"),
+    [revision, rev] = useState("main"),
+    [refs, branches] = useState<string[]>([]);
+  const [query, search] = useState(""),
+    [hits, results] = useState<Hit[]>([]),
+    [page, tab] = useState(0);
+  const [busy, wait] = useState(false),
+    [error, note] = useState(""),
+    [data, show] = useState<Preview>(),
+    [card, read] = useState("");
+  const [include, filter] = useState(""),
+    [exclude, omit] = useState(""),
+    [format, ext] = useState(""),
+    [quant, variant] = useState(""),
+    [min, minimum] = useState(""),
+    [max, maximum] = useState("");
+  const [folder, rename] = useState(""),
+    [cli, useCli] = useState(false),
+    [zip, compress] = useState(localStorage.hubZip === "1"),
+    [importing, inspect] = useState(false);
+  const [picked, pick] = useState(new Set<string>()),
+    [path, enter] = useState(""),
+    [limit, more] = useState(80);
+  const [bookmarks, setMarks] = useState(() => stored<Bookmark[]>("codera.hub.watch", []));
+  const [presets, save] = useState(() => stored<Record<string, string[]>>("codera.hub.filters", {})),
+    [label, title] = useState("");
+  const [interval, timer] = useState(Number(localStorage.hubInterval) || 0);
+  const generation = useRef(0),
+    checking = useRef(false);
+  const names = [
+    l("Models", "النماذج", "Модели"),
+    l("Datasets", "البيانات", "Данные"),
+    l("Spaces", "المساحات", "Пространства"),
+  ];
+  const dir = config.dir;
+  useEffect(() => {
+    generation.current++;
+    show(undefined);
+    read("");
+    branches([]);
+    note("");
+    enter("");
+    pick(new Set());
+    wait(false);
+    try {
+      const p = parse(url, kind);
+      choose(p.kind);
+      rev(p.revision || previous?.branch || "main");
+      filter(previous?.hub?.include || p.file || "");
+    } catch {
+      rev("main");
+      filter("");
+    }
+    omit(previous?.hub?.exclude || "");
+    ext("");
+    variant("");
+    minimum("");
+    maximum("");
+    rename(previous?.hub?.folder || "");
+    inspect(false);
+    useCli(false);
+    tab(0);
+  }, [url, previous, account]);
+  useEffect(() => {
+    show(undefined);
+    generation.current++;
+    wait(false);
+    read("");
+  }, [revision, dir]);
+  useEffect(() => {
+    localStorage.setItem("codera.hub.watch", JSON.stringify(bookmarks));
+  }, [bookmarks]);
+  async function refresh() {
+    if (checking.current) return;
+    checking.current = true;
+    try {
+      for (const b of bookmarks) {
+        try {
+          const latest = await call<string>("head", b.spec);
+          setMarks((list) => list.map((m) => (m === b ? { ...b, latest, error: false } : m)));
+        } catch {
+          setMarks((list) => list.map((m) => (m === b ? { ...b, error: true } : m)));
+        }
+      }
+    } finally {
+      checking.current = false;
+    }
+  }
+  useEffect(() => {
+    setMarks((list) =>
+      list.map((m) => {
+        const j = completed.find(
+          (j) => j.hub?.repo === m.spec.repo && j.hub.kind === m.spec.kind && j.branch === m.spec.revision,
+        );
+        return j?.hub && m.latest === j.hub.revision && m.pin !== m.latest ? { ...m, pin: j.hub.revision } : m;
+      }),
+    );
+  }, [completed]);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    if (interval > 0) {
+      const id = setInterval(() => void refreshRef.current(), interval * 60000);
+      return () => clearInterval(id);
+    }
+  }, [interval]);
+  if (!visible) return null;
+  if (data) {
+    try {
+      parse(url, kind);
+    } catch {
+      return null;
+    }
+  }
+  function spec(): HubSpec {
+    const p = parse(url, kind);
+    return { repo: p.repo, kind: p.kind, account, revision, cli, folder, import: importing };
+  }
+  function route(v: string) {
+    clear();
+    setUrl(v);
+    tab(0);
+  }
+  async function perform(fn: () => Promise<() => void>) {
+    const id = ++generation.current;
+    wait(true);
+    note("");
+    try {
+      const update = await fn();
+      if (id === generation.current) update();
+    } catch (e) {
+      if (id === generation.current) note(String(e));
+    } finally {
+      if (id === generation.current) wait(false);
+    }
+  }
+  function preview() {
+    perform(async () => {
+      const h = spec(),
+        next = await call<Preview>("preview", { ...h, dir });
+      return () => {
+        show(next);
+        enter("");
+        more(80);
+        const old = new Set(previous?.r.files.map((f) => f.name));
+        const selected = next.files.filter(
+          (f) =>
+            f.safe &&
+            (old.size ? old.has(f.name) : !!include && match(f.name, include) && !match(f.name, exclude)),
+        );
+        pick(new Set(selected.map((f) => f.name)));
+        if (old.size && old.size !== selected.length)
+          note(
+            l(
+              "Some previous files are absent. Review selection.",
+              "بعض الملفات السابقة غير موجودة. راجع الاختيار.",
+              "Проверьте отсутствующие файлы.",
+            ),
+          );
+        const at = generation.current;
+        void call<string[]>("refs", h)
+          .then((v) => {
+            if (at === generation.current) branches(v);
+          })
+          .catch(() => {});
+      };
+    });
+  }
+  const files = data?.files || [],
+    selected = files.filter((f) => picked.has(f.name)),
+    total = selected.reduce((s, f) => s + f.size, 0);
+  const visibleFiles = files.filter(
+    (f) =>
+      f.safe &&
+      f.name.startsWith(path) &&
+      (!include || match(f.name, include)) &&
+      !match(f.name, exclude) &&
+      f.name.toLowerCase().endsWith(format) &&
+      (!quant || f.name.toUpperCase().includes(quant)) &&
+      f.size >= Number(min) * 1048576 &&
+      (!max || f.size <= Number(max) * 1048576),
+  );
+  const folders = new Set(
+    visibleFiles
+      .map((f) => f.name.slice(path.length))
+      .filter((n) => n.includes("/"))
+      .map((n) => n.split("/")[0] + "/"),
+  );
+  const quantizations = [
+    ...new Set(files.flatMap((f) => f.name.toUpperCase().match(/I?Q[0-9][A-Z0-9_]*/g) || [])),
+  ];
+  const visibleNames = new Set(visibleFiles.map((f) => f.name));
+  const outside = selected.filter((f) => !visibleNames.has(f.name)).length;
+  const mark =
+    data &&
+    bookmarks.find((b) => b.spec.kind === kind && b.spec.repo === spec().repo && b.spec.revision === revision);
+  const over = data && !importing && data.free < total * (zip ? 2 : 1);
+  const validCli =
+    !config.speed &&
+    !folder &&
+    !importing &&
+    url.replace(/^https:\/\/huggingface\.co\/(datasets\/|spaces\/)?/, "").includes("/");
+  const reset = () => {
+    filter("");
+    omit("");
+    ext("");
+    variant("");
+    minimum("");
+    maximum("");
+    enter("");
+    more(80);
+  };
+  function start() {
+    if (!data) return;
+    const j = makeJob(
+      config,
+      { ...spec(), revision: data.revision, cli: cli && validCli },
+      selected,
+      zip && !importing,
+    );
+    j.branch = revision;
+    if (submit(j)) show(undefined);
+  }
+  return (
+    <div className="hub-pane">
+      {explore && (
+        <div className="platforms">
+          {[...names, l("Watchlist", "المتابعة", "Наблюдение")].map((n, i) => (
+            <button
+              key={n}
+              aria-pressed={i === 3 ? page === 1 : !page && types[i] === kind}
+              onClick={() => {
+                if (i === 3) tab(1);
+                else {
+                  choose(types[i]);
+                  results([]);
+                  route("");
+                  show(undefined);
+                }
+              }}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      )}
+      {page && explore ? (
+        <section>
+          <div className="wrap controls">
+            <button onClick={refresh}>{l("Check updates", "فحص التحديثات", "Проверить обновления")}</button>
+            <select
+              value={interval}
+              onChange={(e) => {
+                timer(+e.target.value);
+                localStorage.hubInterval = e.target.value;
+              }}
+            >
+              <option value="0">{l("Manual", "يدوي", "Вручную")}</option>
+              {[15, 30, 60, 180].map((n) => (
+                <option key={n} value={n}>
+                  {n} {l("minutes", "دقيقة", "мин.")}
+                </option>
+              ))}
+            </select>
+          </div>
+          {!bookmarks.length && (
+            <p>
+              {l(
+                "Analyze a repository and select Watch.",
+                "حلّل المستودع ثم اضغط متابعة.",
+                "Проверьте репозиторий и нажмите «Следить».",
+              )}
+            </p>
+          )}
+          {bookmarks.map((b, i) => (
+            <article key={i} className="wrap controls">
+              <bdi>
+                {b.spec.repo} · {b.spec.revision}
+              </bdi>
+              <em>
+                {b.error
+                  ? "⚠"
+                  : !b.latest
+                    ? "—"
+                    : b.latest === b.pin
+                      ? "✓"
+                      : l("Update available", "تحديث متاح", "Есть обновление")}
+              </em>
+              <button
+                onClick={() =>
+                  route(home(b.spec.kind, b.spec.repo) + "/tree/" + encodeURIComponent(b.spec.revision))
+                }
+              >
+                {l("Open", "فتح", "Открыть")}
+              </button>
+              <button onClick={() => setMarks(bookmarks.filter((m) => m !== b))}>
+                {l("Unwatch", "إلغاء المتابعة", "Не следить")}
+              </button>
+            </article>
+          ))}
+        </section>
+      ) : (
+        <>
+          <section>
+            {explore && (
+              <>
+                <form
+                  className="hub-line"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    perform(async () => {
+                      const rows = await call<Hit[]>("search", {
+                        repo: "search",
+                        kind,
+                        revision: "main",
+                        query,
+                        account,
+                      });
+                      return () => results(rows);
+                    });
+                  }}
+                >
+                  <input
+                    aria-label={names[types.indexOf(kind)]}
+                    placeholder={names[types.indexOf(kind)]}
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                  <button disabled={busy}>
+                    <Search size={16} />
+                    {l("Search", "بحث", "Поиск")}
+                  </button>
+                </form>
+                {!!hits.length && (
+                  <div className="hub-list">
+                    {hits.map((h) => (
+                      <button
+                        key={h.id}
+                        onClick={() => {
+                          route(home(kind, h.id));
+                          results([]);
+                        }}
+                      >
+                        <bdi>{h.id}</bdi>
+                        <span>
+                          ↓ {h.downloads || 0}　☆ {h.likes || 0}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            <div className="hub-line">
+              <input
+                dir="ltr"
+                placeholder="https://huggingface.co/owner/repository"
+                value={url}
+                onChange={(e) => route(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !busy) preview();
+                }}
+              />
+              <button onClick={accounts}>{account || l("Public access", "وصول عام", "Публичный доступ")}</button>
+            </div>
+            <div className="hub-line">
+              <input
+                dir="ltr"
+                aria-label={l("Destination", "الوجهة", "Папка")}
+                value={dir}
+                onChange={(e) => patch({ dir: e.target.value })}
+              />
+              <button
+                onClick={async () => {
+                  const d = await open({ directory: true });
+                  if (d) patch({ dir: d });
+                }}
+              >
+                <FolderOpen size={17} />
+                {l("Browse", "تصفح", "Выбрать")}
+              </button>
+            </div>
+            <div className="hub-line">
+              <input
+                list="hub-refs"
+                dir="ltr"
+                placeholder={l("Branch, tag or commit", "الفرع أو الوسم أو الالتزام", "Ветка, тег или коммит")}
+                value={revision}
+                onChange={(e) => rev(e.target.value)}
+              />
+              <datalist id="hub-refs">
+                {refs.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </datalist>
+              <button className="primary" disabled={!url || !revision || !dir || busy} onClick={preview}>
+                <Search size={16} />
+                {busy ? "…" : l("Analyze", "تحليل", "Проверить")}
+              </button>
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {data && (
+              <>
+                <div className="wrap controls">
+                  <code>{data.revision.slice(0, 12)}</code>
+                  <em>
+                    {files.length} · {bytes(files.reduce((s, f) => s + f.size, 0))}
+                  </em>
+                  {data.license != null && <span>{String(data.license)}</span>}
+                  {!!data.gated && <em>{l("Approval required", "يتطلب موافقة", "Нужен доступ")}</em>}
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      card
+                        ? read("")
+                        : perform(async () => {
+                            const text = await call<string>("card", { ...spec(), revision: data.revision });
+                            return () => read(text);
+                          })
+                    }
+                  >
+                    {l("Repository card", "بطاقة المستودع", "Карточка")}
+                  </button>
+                  <button
+                    onClick={() =>
+                      setMarks(
+                        mark
+                          ? bookmarks.filter((b) => b !== mark)
+                          : [...bookmarks, { spec: spec(), pin: data.revision }],
+                      )
+                    }
+                  >
+                    <Star size={15} fill={mark ? "currentColor" : "none"} />
+                    {mark ? l("Unwatch", "إلغاء المتابعة", "Не следить") : l("Watch", "متابعة", "Следить")}
+                  </button>
+                </div>
+                {card && <pre dir="auto">{card}</pre>}
+              </>
+            )}
+          </section>
+          {data && (
+            <section>
+              <div className="hub-grid">
+                <input
+                  placeholder={l("Include · *.json, *.md", "تضمين · *.json, *.md", "Включить · *.json, *.md")}
+                  value={include}
+                  onChange={(e) => filter(e.target.value)}
+                />
+                <input
+                  placeholder={l("Exclude", "استبعاد", "Исключить")}
+                  value={exclude}
+                  onChange={(e) => omit(e.target.value)}
+                />
+                <select value={format} onChange={(e) => ext(e.target.value)}>
+                  <option value="">{l("All formats", "كل الصيغ", "Все форматы")}</option>
+                  {[".gguf", ".safetensors", ".onnx", ".bin", ".pt", ".json", ".parquet", ".csv"].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+                <select value={quant} onChange={(e) => variant(e.target.value)}>
+                  <option value="">{l("Quantization", "التكميم", "Квантование")}</option>
+                  {quantizations.map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder={l("Minimum MiB", "الحد الأدنى MiB", "Мин. MiB")}
+                  value={min}
+                  onChange={(e) => minimum(e.target.value)}
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder={l("Maximum MiB", "الحد الأقصى MiB", "Макс. MiB")}
+                  value={max}
+                  onChange={(e) => maximum(e.target.value)}
+                />
+              </div>
+              <div className="hub-line">
+                <input
+                  list="hf-presets"
+                  placeholder={l("Filter preset", "قالب التصفية", "Шаблон фильтра")}
+                  value={label}
+                  onChange={(e) => {
+                    const key = e.target.value;
+                    title(key);
+                    if (Array.isArray(presets[key]))
+                      presets[key].forEach((x, i) => [filter, omit, ext, variant, minimum, maximum][i]?.(x));
+                  }}
+                />
+                <datalist id="hf-presets">
+                  {Object.keys(presets).map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </datalist>
+                <button
+                  disabled={!label.trim()}
+                  onClick={() => {
+                    const p = { ...presets, [label]: [include, exclude, format, quant, min, max] };
+                    save(p);
+                    localStorage.setItem("codera.hub.filters", JSON.stringify(p));
+                  }}
+                >
+                  {l("Save", "حفظ", "Сохранить")}
+                </button>
+                <button onClick={reset}>{l("Reset", "إعادة ضبط", "Сбросить")}</button>
+              </div>
+              <div className="wrap controls">
+                <button onClick={() => pick(new Set(visibleFiles.map((f) => f.name)))}>
+                  {l("Only matching", "المطابق فقط", "Только совпадения")} · {visibleFiles.length}
+                </button>
+                <button onClick={() => pick(new Set([...picked, ...visibleFiles.map((f) => f.name)]))}>
+                  {l("Add matching", "إضافة المطابق", "Добавить")}
+                </button>
+                <button onClick={() => pick(new Set())}>{l("Clear", "إلغاء التحديد", "Очистить")}</button>
+                {path && <button onClick={() => enter("")}>/ {path}</button>}
+              </div>
+              <div className="hub-list">
+                {[...folders].slice(0, 80).map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => {
+                      enter(path + n);
+                      more(80);
+                    }}
+                  >
+                    {n}
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
+                {visibleFiles.slice(0, limit).map((f) => (
+                  <label key={f.name} className="check" dir="ltr">
+                    <input
+                      type="checkbox"
+                      checked={picked.has(f.name)}
+                      onChange={() => {
+                        const v = new Set(picked);
+                        if (!v.delete(f.name)) v.add(f.name);
+                        pick(v);
+                      }}
+                    />
+                    <bdi>{f.name}</bdi>
+                    <small>
+                      {f.digest.startsWith("git:") ? "Git" : "LFS"} · {bytes(f.size)}
+                    </small>
+                  </label>
+                ))}
+                {limit < visibleFiles.length && <button onClick={() => more(limit + 80)}>+ 80</button>}
+              </div>
+              {files.some((f) => !f.safe) && (
+                <p>
+                  {l(
+                    "Unsupported Windows paths excluded",
+                    "استُبعدت المسارات غير المدعومة في ويندوز",
+                    "Исключены недопустимые пути Windows",
+                  )}
+                </p>
+              )}
+              <div className="wrap controls">
+                <label className="check">
+                  <input type="checkbox" checked={importing} onChange={(e) => inspect(e.target.checked)} />
+                  {l(
+                    "Verify and import destination",
+                    "فحص مجلد الوجهة واستيراده",
+                    "Проверить и импортировать папку",
+                  )}
+                </label>
+                {!importing && (
+                  <>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={zip}
+                        onChange={(e) => {
+                          compress(e.target.checked);
+                          localStorage.hubZip = e.target.checked ? "1" : "0";
+                        }}
+                      />
+                      {l("Create Zip copy", "إنشاء نسخة Zip", "Копия Zip")}
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        disabled={!validCli}
+                        checked={cli && validCli}
+                        onChange={(e) => useCli(e.target.checked)}
+                      />
+                      hf CLI
+                    </label>
+                  </>
+                )}
+              </div>
+              {!importing && (
+                <input
+                  dir="ltr"
+                  placeholder={kind + "/" + spec().repo}
+                  value={folder}
+                  onChange={(e) => rename(e.target.value)}
+                />
+              )}
+              {outside > 0 && (
+                <p role="alert">
+                  {l("Selected outside these results", "ملفات محددة خارج النتائج", "Выбрано вне результатов")} ·{" "}
+                  {outside}
+                  <button
+                    onClick={() => pick(new Set(selected.filter((f) => visibleNames.has(f.name)).map((f) => f.name)))}
+                  >
+                    {l("Deselect hidden", "إلغاء تحديد المخفي", "Снять скрытые")}
+                  </button>
+                </p>
+              )}
+              {!selected.length && (
+                <p>
+                  {l(
+                    "Select files or choose Only matching.",
+                    "حدد ملفات أو اختر «المطابق فقط».",
+                    "Выберите файлы или нажмите «Только совпадения».",
+                  )}
+                </p>
+              )}
+              <footer className="wrap controls">
+                <span>
+                  {selected.length} / {files.length} · {bytes(total)} · {l("Free", "متاح", "Свободно")}{" "}
+                  {bytes(data.free)}
+                </span>
+                <button
+                  className="primary"
+                  disabled={!!outside || !validTime || !selected.length || !!over || busy}
+                  onClick={start}
+                >
+                  {importing ? <ShieldCheck size={17} /> : <Download size={17} />}
+                  {importing ? l("Verify", "تحقق", "Проверить") : l("Add to queue", "إضافة للطابور", "В очередь")}
+                </button>
+              </footer>
+            </section>
+          )}
+        </>
+      )}
     </div>
-    <small>{l("Leave filters blank for the entire repository.","اترك المرشحات فارغة لتنزيل المستودع بالكامل.","Без фильтров загружается весь репозиторий.")}</small>
-    <button disabled={busy} onClick={async()=>{const path=await open({directory:true});if(typeof path==="string") choose(path);}}>
-      {l("Destination","مجلد الحفظ","Папка")} · <bdi>{folder || dir || "…"}</bdi>
-    </button>
-    <button disabled={busy || !form.url.trim()} onClick={()=>run()}>{l("Preview","معاينة","Просмотр")}</button>
-    {preview && <>
-      <strong>{preview.count} {l("files","ملف","файлов")} · {preview.bytes.toLocaleString()} {l("bytes","بايت","байт")}</strong>
-      <details><summary dir="ltr">{preview.folder} · {preview.sample.length}/{preview.count}</summary>
-        <pre dir="ltr" style={{maxHeight:180,overflow:"auto"}}>{preview.sample.join("\n")}</pre>
-      </details>
-      <select disabled={busy} value={cli?"hf":"curl"} onChange={e=>useCli(e.target.value==="hf")}>
-        <option value="curl">PowerShell · Windows curl</option>
-        <option value="hf" disabled={!preview.hf}>PowerShell · hf {preview.hf?"":l("(not installed)","(غير مثبت)","(не установлен)")}</option>
-      </select>
-      <button className="primary" disabled={busy || !(folder || dir)} onClick={enqueue}>
-        {l("Add to queue","إضافة إلى قائمة الانتظار","В очередь")}
-      </button>
-    </>}
-    <output dir="auto" role="status">{log}</output>
-  </section>{records}</>;
+  );
 }

@@ -16,6 +16,7 @@ type Entry = Row & {
   historyBatch?: number;
 };
 type Props = {
+  onHub:(job:Job)=>void;
   mode: "library" | "history";
   rows: Entry[];
   queue: Pick<Job, "id">[];
@@ -78,7 +79,7 @@ function exportHistory(rows: Entry[]) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 10000);
 }
 
-export function Catalog({ mode, rows, queue, renderRow, l, note, refresh }: Props) {
+export function Catalog({ onHub, mode, rows, queue, renderRow, l, note, refresh }: Props) {
   const library = mode === "library";
   const [smart,update]=useState<Target>();
   React.useEffect(()=>{if(library && !sessionStorage.smartOpened)void invoke<Target|null>("smart_launch").then(value=>{if(value){sessionStorage.smartOpened="1";update(value)}})},[library]);
@@ -249,7 +250,7 @@ export function Catalog({ mode, rows, queue, renderRow, l, note, refresh }: Prop
 
       {smart&&<Smart target={smart} l={l} close={()=>update(undefined)} refresh={refresh}/>}
       <section className="catalog-actions">
-        {library&&<button id="smart-open" onClick={()=>update({repo:current?.name||"",roots:Array.from(current?.roots||[])})}>{l("Smart Archive Update","التحديث الذكي للأرشيف","Обновление архива")}</button>}
+        {library&&<button id="smart-open" onClick={()=>current?.members[0].job.hub?onHub(current.members[0].job):update({repo:current?.name||"",roots:Array.from(current?.roots||[])})}>{l("Smart Archive Update","التحديث الذكي للأرشيف","Обновление архива")}</button>}
         {current && <>
           <div className="catalog-top">
             <button className="catalog-back" onClick={() => navigate("")}>
@@ -379,7 +380,7 @@ export function Catalog({ mode, rows, queue, renderRow, l, note, refresh }: Prop
               </span>
               <ChevronRight className="catalog-arrow" size={18}/>
             </button> : renderRow(item)}
-          {"members" in item&&<button disabled={locked} className="smart-project" onClick={()=>update({repo:item.name,roots:Array.from(item.roots)})}>{l("Update","تحديث","Обновить")}</button>}
+          {"members" in item&&<button disabled={locked} className="smart-project" onClick={()=>item.members[0].job.hub?onHub(item.members[0].job):update({repo:item.name,roots:Array.from(item.roots)})}>{l("Update","تحديث","Обновить")}</button>}
           <button className="catalog-remove" disabled={locked} title={remove}
             aria-label={remove} onClick={() => confirmRemoval(remove, records)}>
             <Trash2 size={16}/>

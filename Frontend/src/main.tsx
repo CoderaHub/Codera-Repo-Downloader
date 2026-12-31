@@ -3,7 +3,7 @@ import { useContextMenu, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Catalog } from "./Catalog";
 import { Accounts } from "./Accounts";
-import { Hub } from "./Hub";
+import { Hub, HubAccounts, migrate, isHub, type HubSpec } from "./Hub";
 import Repository from "./Repository";
 import { Watchlist } from "./Watchlist";
 import { Developer } from "./Developer";
@@ -167,6 +167,8 @@ const defaults = {
 };
 type Config = typeof defaults;
 type Job = Config & {
+  hub?: HubSpec;
+  scheduled?: number;
   source_info?: SourceInfo;
   id: string;
   batch: string;
@@ -386,7 +388,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
   };
 }
 const uid = () => crypto.randomUUID();
-function enqueue(p: Plan, c: Config, ar: boolean) {
+function enqueue(p: Plan, c: Config, ar: boolean, scheduled=0, first=false) {
   const batch = uid();
   const jobs = p.releases
     .filter((r) => r.files.some((a) => a.selected))
@@ -395,7 +397,7 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
       docs: true,
       links: true,
       ar,
-      batch,
+      batch, scheduled,
       id: uid(),
       repo: p.repo,
       source_info: p.source_info,
@@ -405,7 +407,7 @@ function enqueue(p: Plan, c: Config, ar: boolean) {
       name: nameOf(p, r, c),
       project_name: projectName(p.repo, c),
     }));
-  set((s) => ({ queue: [...s.queue, ...jobs] }));
+  set((s) => ({ queue: first?[...jobs,...s.queue]:[...s.queue, ...jobs] }));
   return batch;
 }
 function Button({
@@ -588,13 +590,28 @@ function App() {
   const busy = active.length > 0,
     packing = busy && active.every((id) => finalizing[id]);
   const batches = [...new Set(queue.map((j) => j.batch))];
-  const allowed = batches.filter((id) => !held.includes(id)).slice(0, limit);
+  const [clock,tick]=useState(Date.now);
+  const next=queue.reduce((min,j)=>j.scheduled&&j.scheduled>clock?Math.min(min,j.scheduled):min,Infinity);
+  useEffect(()=>{
+    if(Number.isFinite(next)){
+      const id=setTimeout(()=>tick(Date.now()),Math.min(60000,Math.max(1,next-Date.now())));
+      return()=>clearTimeout(id);
+    }
+  },[next,clock]);
+  const firstJobs=new Map<string,Job>();
+  for(const job of queue)if(!firstJobs.has(job.batch))firstJobs.set(job.batch,job);
+  const allowed = batches.filter(id => {
+    const first=firstJobs.get(id)!;
+    return !held.includes(id)&&!(first.hub&&!first.r.files.length)&&(first.scheduled||0)<=clock;
+  }).slice(0,limit);
   const frozen = (j: Job) => paused || !allowed.includes(j.batch);
   const mainPanel = useRef<HTMLElement>(null);
   useEffect(() => {
     mainPanel.current?.scrollTo(0, 0);
   }, [tab, focus]);
   function hold(batch: string) {
+    const legacy=queue.find(j=>j.batch===batch&&j.hub&&!j.r.files.length);
+    if(legacy){updateHub(legacy);return}
     set({
       held: held.includes(batch)
         ? held.filter((id) => id !== batch)
@@ -610,6 +627,7 @@ function App() {
     go(k);
   }
   function add() {
+    review(undefined);source(0);when(0);schedule("");
     input("");
     show(undefined);
     note("");
@@ -628,10 +646,10 @@ function App() {
       document.removeEventListener("keydown", key);
     };
   }, [menu]);
-  const [now, clock] = useState(Date.now);
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!busy || tab !== 1) return;
-    const id = setInterval(() => clock(Date.now()), 350);
+    const id = setInterval(() => setNow(Date.now()), 350);
     return () => clearInterval(id);
   }, [busy, tab]);
   const removeLabel = l("Remove", "إزالة", "Удалить");
@@ -738,7 +756,7 @@ function App() {
       "≈ " + duration(n.seconds);
   }
   function overview() {
-    const pending = queue.filter(j => !focus || j.batch === focus);
+    const pending = queue.filter(j => focus?j.batch === focus:matches(j));
     if (!pending.length) return null;
     const ids = new Set(pending.map(j => j.id)), groups = new Set(pending.map(j => j.batch));
     const completed = rows.filter(h => h.state === "done" && groups.has(h.job.batch) && !ids.has(h.job.id));
@@ -874,9 +892,29 @@ function App() {
   const lock = useRef(new Set<string>()),
     suspended = useRef(new Set<string>()),
     power = useRef(false);
-  const [hubPending, setHubPending] = useState(0);
-  const hubBusy = useRef(0);
-  hubBusy.current = hubPending;
+  const [mode,source]=useState(0),[scope,platform]=useState(0),[previous,review]=useState<Job>();
+  const [account,setAccount]=useState(localStorage.hubAccount||"");
+  const [timing,when]=useState(0),[date,schedule]=useState("");
+  const [explorer,explore]=useState("");
+  const scheduled=timing===2?new Date(date).getTime():0;
+  const hfMode=mode===2||(!mode&&isHub(repo));
+  const matches=(job:Job)=>scope===0||(scope===2)===!!job.hub;
+  function updateHub(j:Job){
+    when(0);schedule("");
+    review(j);source(2);input(!j.r.files.length?j.home+"/tree/"+encodeURIComponent(j.hub!.revision):j.home);show(undefined);patch({dir:j.dir});navigate(0);
+  }
+  function queueHub(job:Job){
+    if(timing===2&&!(scheduled>Date.now())){note(l("Choose a future time","اختر وقتًا لاحقًا","Укажите будущее время"));return false}
+    set(s=>{
+      const replaced=previous?.hub&&!previous.r.files.length&&tab===0?previous.id:"";
+      const rest=s.queue.filter(j=>j.id!==replaced);
+      return {queue:timing===1?[{...job,scheduled},...rest]:[...rest,{...job,scheduled}],held:s.held?.filter(b=>b!==replaced)};
+    });
+    platform(0);showProject(job.batch);when(0);schedule("");review(undefined);return true;
+  }
+  function changeAccount(n:string){setAccount(n);localStorage.hubAccount=n}
+  useEffect(()=>{if(account)invoke<string[]>("hub_api",{action:"accounts",request:{}})
+    .then(users=>{if(!users.includes(account)&&localStorage.hubAccount===account)changeAccount("")}).catch(e=>note(String(e)))},[]);
   const [shutdown, setShutdown] = useState(false);
   useEffect(() => {
     if (hist.isSuccess || hist.error)
@@ -897,6 +935,7 @@ function App() {
 
 
   const historyRows = React.useMemo(() => rows.filter((r) => !r.hiddenHistory), [rows]);
+  const completed=React.useMemo(()=>rows.filter(r=>r.state==="done"&&r.job.hub).map(r=>r.job),[hist.data]);
   const libraryRows = React.useMemo(() => rows.filter((r) => !r.hiddenLibrary), [rows]);
   useEffect(() => {
     const resetPreview = () => {
@@ -992,7 +1031,7 @@ function App() {
         }
         continue;
       }
-      if (frozen(job) || queue.find((q) => q.batch === job.batch) !== job)
+      if ((job.hub&&!job.r.files.length) || frozen(job) || queue.find((q) => q.batch === job.batch) !== job)
         continue;
       lock.current.add(id);
       running((old) => [...old, id]);
@@ -1027,7 +1066,7 @@ function App() {
           pack((old) => ({ ...old, [id]: false }));
           for (const [key, value] of samples)
             if (value.id === id) samples.delete(key);
-          if (power.current && !hubBusy.current && !store.getState().queue.length) {
+          if (power.current && !store.getState().queue.length) {
             power.current = false;
             setShutdown(false);
             invoke("shutdown_after_queue").catch((e) => note(String(e)));
@@ -1035,7 +1074,7 @@ function App() {
         });
       transfersInFlight.current.set(id, worker);
     }
-  }, [queue, limit, held, hist.isSuccess, paused]);
+  }, [queue, limit, held, hist.isSuccess, paused, clock]);
   const nav = [
     t("تنزيل جديد", "New download"),
     t("قائمة الانتظار", "Queue"),
@@ -1046,10 +1085,13 @@ function App() {
     l("Repositories", "المستودعات", "Репозитории"),
     l("Watchlist", "المتابعة", "Наблюдение"),
     l("Accounts", "الحسابات", "Аккаунты"),
-    l("GitHub tools", "أدوات GitHub", "Инструменты GitHub"),
+    l("Developer tools", "أدوات المطور", "Инструменты"),
     l("Statistics", "الإحصائيات", "Статистика"),
     l("User guide", "دليل الاستخدام", "Руководство"),
-    "Hugging Face",
+    l("Hub Explorer","مستكشف المنصة","Обзор Hub"),
+    l("Logs","سجل الأحداث","Журнал"),
+    l("Reports","التقارير","Отчёты"),
+    l("Navigation","التنقل","Навигация"),
   ];
   const icons = [
     FolderDown,
@@ -1064,7 +1106,7 @@ function App() {
     Terminal,
     ChartNoAxesCombined,
     BookOpen,
-    Database,
+    Database, Terminal, ChartNoAxesCombined, Menu,
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
@@ -1072,8 +1114,35 @@ function App() {
   const sidebar = (keys: number[]) => alphabetic
     ? keys.sort((a, b) => nav[a].localeCompare(nav[b], i.language))
     : keys;
-  const workspaceKeys = sidebar([0, 1, 2, 3, 10, 6, 12, 7, 9, 8]);
-  const sidebarKeys = [...workspaceKeys, ...sidebar([4, 5])];
+  const activity=l("Activity","النشاط","Активность");
+  const sections=[t("مساحة العمل","Workspace"),"GitHub","Hugging Face",t("التفضيلات","Preferences")];
+  const defaultsNav=[[0,1,2,3],[6,9],[12],[5]];
+  const [layout,arrange]=useState(()=>{
+    try{const x=JSON.parse(localStorage.coderaNav);
+      if(x.order.length===4&&defaultsNav.every((g,i)=>[...x.order[i]].sort().join()===g.join())&&Array.isArray(x.hidden)&&Array.isArray(x.closed))
+        return x as {order:number[][];hidden:number[];closed:number[]};
+    }catch{}
+    return {order:defaultsNav,hidden:[] as number[],closed:[] as number[]}
+  });
+  useEffect(()=>{localStorage.coderaNav=JSON.stringify(layout)},[layout]);
+  const toggleKey=(list:number[],id:number)=>list.includes(id)?list.filter(k=>k!==id):[...list,id];
+  const subgroups=[[3,10,13,14],[6,7],[5,8,4,15]];
+  const subnav=subgroups.find(g=>g.includes(tab)),parent=subnav?.[0]??tab;
+  const labelFor=(k:number)=>k===3?activity:nav[k];
+  const sectionButton=(idx:number)=><button className="platform-heading" aria-expanded={!layout.closed.includes(idx)}
+    onClick={()=>arrange({...layout,closed:toggleKey(layout.closed,idx)})}>
+    {idx===2&&<span aria-hidden>🤗</span>}{idx===1&&<GitBranch size={15}/>}{sections[idx]}<span>{layout.closed.includes(idx)?"＋":"−"}</span></button>;
+  const choice=(items:string[],selected:number,change:(n:number)=>void)=><div className="platforms">
+    {items.map((n,k)=><button key={n} aria-pressed={k===selected} onClick={()=>change(k)}>{n}</button>)}</div>;
+  const delivery=<div className="wrap controls">
+    <select aria-label={nav[1]} value={timing} onChange={e=>when(+e.target.value)}>
+      <option value={0}>{l("In queue order","حسب ترتيب الطابور","По очереди")}</option>
+      <option value={1}>{l("Prioritize now","تقديم الآن","В начало")}</option>
+      <option value={2}>{l("Schedule","جدولة","Запланировать")}</option>
+    </select>
+    {timing===2&&<><input type="datetime-local" value={date} onChange={e=>schedule(e.target.value)}/>
+      <small>{l("Local time · while the app is open","توقيت الجهاز أثناء تشغيل التطبيق","Местное время при открытом приложении")}</small></>}
+  </div>;
   const visibleTabs = [...new Set([...batches, ...(focus ? [focus] : [])])]
     .filter(id => !hiddenTabs.includes(id) || id === focus);
   function showProject(id: string) {
@@ -1093,6 +1162,7 @@ function App() {
   if (hit?.closest("aside")) {
     heading = t("مساحة العمل", "Workspace");
     const order = (alpha: boolean) => {
+      if(!alpha)arrange({order:defaultsNav,closed:[],hidden:[]});
       localStorage.sidebarOrder = alpha ? "alpha" : "default";
       sortSidebar(alpha);
     };
@@ -1745,6 +1815,7 @@ function App() {
     }
   }
   function retry(j: Job, fresh = false) {
+    if(j.hub&&!j.r.files.length){updateHub(j);return}
     if (queue.some((q) => q.id === j.id) && !fresh) return;
     const job = fresh ? { ...j, id: uid(), batch: uid() } : j;
     if (!queue.some((x) => x.id === job.id)) {
@@ -1833,9 +1904,9 @@ function App() {
         <p dir="ltr">v{import.meta.env.VITE_APP_VERSION} Build {import.meta.env.VITE_APP_BUILD}</p>
         <p>
           {l(
-            "Download GitHub releases, verify files and build local archives.",
-            "تنزيل إصدارات GitHub والتحقق من الملفات وأرشفتها محليًا.",
-            "Загрузка, проверка и архивация релизов GitHub.",
+            "Download GitHub releases and Hugging Face files, verify files and build local archives.",
+            "تنزيل إصدارات GitHub وملفات Hugging Face والتحقق من الملفات وأرشفتها محليًا.",
+            "Загрузка, проверка и архивация релизов GitHub и файлов Hugging Face.",
           )}
         </p>
         <div className="integrity">
@@ -1877,7 +1948,7 @@ function App() {
           </button>
         </div>
       </dialog>
-      <TitleBar
+      <TitleBar accounts={()=>navigate(8)}
         guide={() => navigate(11)}
         guideOpen={tab === 11}
         about={() => info.current?.showModal()}
@@ -1917,7 +1988,7 @@ function App() {
       </div>
       <aside>
         <div className="workspace">
-          <span>{t("مساحة العمل", "Workspace")}</span>{" "}
+          {sectionButton(0)}
           <button
             className="fold"
             title={l("Toggle sidebar", "طي أو توسيع الشريط", "Боковая панель")}
@@ -1943,32 +2014,20 @@ function App() {
             </svg>
           </button>
         </div>
-        {sidebarKeys.map((k, position) => {
-          const n = nav[k];
-          const I = icons[k];
-          return (
-            <React.Fragment key={k}>
-              {position === workspaceKeys.length && <small>{t("التفضيلات", "Preferences")}</small>}
-              <button
-                title={n}
-                aria-label={n}
-                className={tab === k ? "active" : ""}
-                key={n}
-                onClick={() => navigate(k)}
-              >
-                <I size={18} />
-                {n}
-                {k === 1 && <em>{batches.length + hubPending}</em>}
-              </button>
-            </React.Fragment>
-          );
-        })}
+        {layout.order.map((keys,idx)=><React.Fragment key={idx}>
+          {idx>0&&sectionButton(idx)}
+          {(fold||!layout.closed.includes(idx))&&sidebar([...keys]).filter(k=>!layout.hidden.includes(k)).map(k=>{
+            const Icon=icons[k], label=labelFor(k);
+            return <button title={label} aria-label={label} data-nav={k} className={parent===k?"active":""}
+              key={k} onClick={()=>navigate(k)}><Icon size={18}/>{label}{k===1&&<em>{batches.length}</em>}</button>
+          })}
+        </React.Fragment>)}
         <div className="grow" />
 
       </aside>
       <div className="tabs">
         <button className="queue-tab" aria-pressed={tab === 1 && !focus} onClick={() => navigate(1)}>
-          <Layers size={17} /> {nav[1]} <span className="tab-count">{batches.length + hubPending}</span>
+          <Layers size={17} /> {nav[1]} <span className="tab-count">{batches.length}</span>
         </button>
         {visibleTabs.map(
           (batch) => {
@@ -1985,7 +2044,7 @@ function App() {
                     go(1);
                   }}
                 >
-                  <bdi>{j.repo}</bdi> <span className="tab-count">{jobs.length}</span>
+                  {j.hub?<span aria-label="Hugging Face">🤗</span>:<GitBranch size={15}/>}<bdi>{j.hub?.repo||j.repo}</bdi> <span className="tab-count">{jobs.length}</span>
                 </button>
               )
             );
@@ -2009,12 +2068,12 @@ function App() {
               </h1>
               <p>
                 {l(
-                  "Choose the GitHub releases you need, verify their files and archive them locally.",
-                  "اختر إصدارات GitHub التي تحتاجها، وتحقّق من ملفاتها واحفظها في أرشيف محلي.",
-                  "Выбирайте релизы GitHub, проверяйте файлы и сохраняйте их в локальном архиве.",
+                  "Choose GitHub releases or Hugging Face files, verify their files and archive them locally.",
+                  "اختر إصدارات GitHub أو ملفات Hugging Face، وتحقّق من ملفاتها واحفظها في أرشيف محلي.",
+                  "Выбирайте релизы GitHub и файлы Hugging Face, проверяйте файлы и сохраняйте их в локальном архиве.",
                 )}
               </p>
-              <button className="primary" onClick={() => go(0)}>
+              <button className="primary" onClick={add}>
                 <FolderDown size={19} />
                 {nav[0]}
               </button>
@@ -2040,9 +2099,32 @@ function App() {
               {msg || String(hist.error)} ×
             </button>
           )}
-          {tab === 8 && <Accounts />}
+          {subnav&&<div className="platforms">{subnav.map(k=><button key={k} aria-pressed={tab===k} onClick={()=>navigate(k)}>{nav[k]}</button>)}</div>}
+          {tab===15&&<section>{layout.order.map((keys,idx)=><div key={idx}>
+            <h2>{sections[idx]}</h2>
+            {keys.map((k,pos)=><div key={k} className="hub-line">
+              <label className="check grow"><input type="checkbox" checked={!layout.hidden.includes(k)} disabled={k===5}
+                onChange={()=>arrange({...layout,hidden:toggleKey(layout.hidden,k)})}/>{labelFor(k)}</label>
+              {[-1,1].map(n=><button key={n} aria-label={n<0?l("Up","لأعلى","Выше"):l("Down","لأسفل","Ниже")} disabled={keys[pos+n]===undefined} onClick={()=>{
+                const order=layout.order.map(g=>[...g]);
+                order[idx].splice(pos,1);order[idx].splice(pos+n,0,k);arrange({...layout,order});sortSidebar(false);localStorage.sidebarOrder="default"
+              }}>{n<0?"↑":"↓"}</button>)}
+            </div>)}</div>)}
+            <button onClick={()=>{arrange({order:defaultsNav,closed:[],hidden:[]});sortSidebar(false);localStorage.sidebarOrder="default"}}>{l("Restore defaults","استعادة الافتراضي","Сбросить")}</button>
+          </section>}
+          {tab===8&&<><HubAccounts l={l} account={account} select={changeAccount}/><h2>GitHub</h2><Accounts/></>}
+          {([1,2,3,10,13,14].includes(tab)&&!(tab===1&&focus))&&choice([t("الكل","All"),"GitHub","Hugging Face"],scope,platform)}
+          {tab===0&&choice([l("Automatic","تلقائي","Автоматически"),"GitHub","Hugging Face"],mode,k=>{source(k);review(undefined);++previewRevision.current;show(undefined);if(k&&repo&&isHub(repo)!==(k===2))input("")})}
+          {(tab===0||tab===12)&&delivery}
+          {tab===13&&<section>{historyRows.filter(r=>matches(r.job)).map(r=><article key={r.job.id}><time>{new Date(r.time*1000).toLocaleString(i.language)}</time> · <bdi>{r.job.repo}</bdi> · {r.state}<p>{r.error}</p></article>)}</section>}
+          {tab===14&&<section>{[false,true].filter(h=>!scope||h===(scope===2)).map(h=>{
+            const group=historyRows.filter(r=>!!r.job.hub===h),done=group.filter(r=>r.state==="done");
+            return <article key={String(h)}><h2>{h?"Hugging Face":"GitHub"}</h2>
+              <p>{l("Completed","المكتملة","Завершено")} · {done.length}/{group.length} · {(done.reduce((s,r)=>s+(r.result?.bytes||0),0)/1048576).toFixed(2)} MiB</p>
+              <button onClick={()=>{platform(h?2:1);navigate(3)}}>{l("View and export","عرض وتصدير","Просмотр и экспорт")}</button></article>
+          })}</section>}
           {tab === 9 && <Developer />}
-          {tab === 0 && (
+          {tab === 0 && !hfMode && (
             <>
               <section className="source">
                 <div className="line">
@@ -2065,10 +2147,10 @@ function App() {
                       }}
                       value={repo}
                       onChange={(e) => {
-                        input(e.target.value);
+                        ++previewRevision.current;input(e.target.value);
                         show(undefined);
                       }}
-                      placeholder="https://github.com/owner/repository"
+                      placeholder={mode?"https://github.com/owner/repository":"GitHub / Hugging Face"}
                       onPaste={(e) => {
                         const list = e.clipboardData.getData("text");
                         if (list.trim().includes("\n")) {
@@ -2376,7 +2458,8 @@ function App() {
                         requiredSpace > plan.free
                       }
                       onClick={() => {
-                        selectBatch(enqueue(plan, c, ar));
+                        if(timing===2&&!(scheduled>Date.now())){note(l("Choose a future time","اختر وقتًا لاحقًا","Укажите будущее время"));return}
+                        selectBatch(enqueue(plan, c, ar,scheduled,timing===1));when(0);schedule("");
                         go(1);
                       }}
                     >
@@ -2433,7 +2516,7 @@ function App() {
                 <button
                   onClick={() => {
                     pause(false);
-                    set({ held: [], limit: 99999 });
+                    set({ held: queue.filter(j=>j.hub&&!j.r.files.length).map(j=>j.batch), limit: 99999 });
                   }}
                 >
                   {l("Start all", "بدء الكل", "Запустить все")}
@@ -2478,11 +2561,14 @@ function App() {
               {overview()}
               {!queue.length && <p>{t("الطابور فارغ", "Queue empty")}</p>}
               {queue
-                .filter((j) => !focus || focus === j.batch)
+                .filter((j) => focus?focus===j.batch:matches(j))
                 .map((j) => (
                   <article key={j.id} data-project={j.batch}>
                     <div className="line">
-                      <strong>{j.name}</strong>
+                      <span className="badge-source">{j.hub?"🤗 Hugging Face":"GitHub"}</span><strong>{j.name}</strong>
+                      {j.hub&&!j.r.files.length&&<button onClick={()=>updateHub(j)}>{l("Review selection","مراجعة الاختيار","Проверить")}</button>}
+                      {(j.scheduled||0)>clock&&<button onClick={()=>set({queue:queue.map(q=>q.batch===j.batch?{...q,scheduled:0}:q)})}>
+                        {new Date(j.scheduled!).toLocaleString(i.language)} · {l("Start now","ابدأ الآن","Сейчас")}</button>}
                       <em>
                         {finalizing[j.id]
                           ? l("Finalizing", "إنهاء", "Завершение")
@@ -2561,7 +2647,7 @@ function App() {
               {rows
                 .filter(
                   (h) =>
-                    !h.hiddenHistory && (!focus || focus === h.job.batch) &&
+                    !h.hiddenHistory && (focus?focus===h.job.batch:matches(h.job)) &&
                     !queue.some((q) => q.id === h.job.id),
                 )
                 .slice(0, focus ? undefined : 3)
@@ -2570,12 +2656,12 @@ function App() {
           )}
           {(tab === 2 || tab === 3) && (
             <Catalog key={tab} mode={tab === 2 ? "library" : "history"}
-              rows={rows} queue={queue} renderRow={report}
+              onHub={updateHub} rows={rows.filter(r=>matches(r.job))} queue={queue} renderRow={report}
               l={l} note={note} refresh={() => hist.refetch()} />
           )}
           {(tab === 10 || tab === 11) && (
             <React.Suspense fallback={<p role="status">{l("Loading…", "جارٍ الفتح…", "Загрузка…")}</p>}>
-              {tab === 10 ? <Statistics rows={historyRows} /> : <Guide navigate={navigate} labels={nav} />}
+              {tab === 10 ? <Statistics rows={historyRows.filter(r=>matches(r.job))} /> : <Guide navigate={navigate} labels={nav} />}
             </React.Suspense>
           )}
           {tab === 4 && (
@@ -2699,15 +2785,18 @@ function App() {
         <div hidden={tab !== 6}>
           <Repository dir={c.dir} />
         </div>
-        <Hub dir={c.dir} l={l} tab={tab} held={paused} onPending={setHubPending} />
+        <Hub completed={completed} config={c} patch={patch} url={tab===12?explorer:repo} setUrl={tab===12?explore:input}
+          visible={tab===12||tab===0&&hfMode} explore={tab===12} l={l} account={account} accounts={()=>navigate(8)}
+          previous={tab===12?undefined:previous} clear={()=>{review(undefined);show(undefined)}}
+          validTime={timing!==2||scheduled>0} submit={queueHub} />
         <Watchlist
           visible={tab === 7}
           language={i.language}
-          rows={libraryRows}
+          rows={libraryRows.filter(r=>!r.job.hub)}
           ready={hist.isSuccess}
           refresh={() => void hist.refetch()}
           edit={(repo, config) => {
-            input(repo);
+            source(1);review(undefined);input(repo);
             set({ cfg: config });
             show(undefined);
             navigate(0);
@@ -2728,6 +2817,7 @@ function App() {
   );
 }
 async function start() {
+  try{await migrate({...defaults,...store.getState().cfg})}catch(e){window.alert("Hugging Face · "+String(e))}
   const raw = await invoke<string>("recover_queue");
   if (raw) {
     const { queue, held, halted, progress } = JSON.parse(raw) as {
