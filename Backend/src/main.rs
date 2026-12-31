@@ -1076,6 +1076,7 @@ mod developer;
 mod direct;
 mod maintenance;
 mod repository;
+mod hub;
 mod watch;
 mod webview;
 #[cfg(feature = "portable")]
@@ -1137,6 +1138,7 @@ fn main() {
         })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            hub::hub_transfer,
             smart::smart_launch, smart::smart_shortcut, smart::smart_scan, smart::smart_apply, smart::smart_origin,
             catalog::catalog_change,
             accounts::account,
