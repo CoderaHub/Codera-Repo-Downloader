@@ -312,7 +312,9 @@ async fn ready(app: &tauri::AppHandle, id: &str) -> Result<()> {
 mod flat;
 mod format;
 mod metrics;
+mod organize;
 mod removal;
+mod repo_sync;
 mod estimate;
 mod transfer;
 use removal::remove_record;
@@ -517,7 +519,9 @@ fn database(app: &tauri::AppHandle) -> Result<rusqlite::Connection> {
 fn open_library(path: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(path)?;
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,body TEXT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS hub_roots(root TEXT PRIMARY KEY COLLATE NOCASE,body TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS organize_journal(id TEXT PRIMARY KEY,body TEXT NOT NULL);",
     )?;
     Ok(db)
 }
@@ -1206,6 +1210,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             hf::hub_api, providers::migrate_hub,
+            repo_sync::open_folder, repo_sync::repo_verify, repo_sync::repo_diff,
+            repo_sync::repo_backup_before_replace, repo_sync::repo_link_folder,
+            organize::organize_preview, organize::organize_apply,
+            organize::organize_pending, organize::organize_recover,
             smart::smart_launch, smart::smart_shortcut, smart::smart_scan, smart::smart_apply, smart::smart_origin,
             catalog::catalog_change,
             accounts::account,

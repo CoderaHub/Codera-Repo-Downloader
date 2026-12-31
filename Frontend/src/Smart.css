@@ -10,6 +10,63 @@
   scrollbar-gutter: stable;
   text-align: start;
 }
+.app dialog.organize-dialog,
+.app dialog.repo-sync-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  width: min(860px, 94vw);
+  max-height: 90dvh;
+  padding: 0 22px 20px;
+  box-shadow: 0 0 0 100vmax #090e2088, 0 22px 64px #0006;
+}
+.organize-preview,
+.organize-result {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.organize-dialog .hub-path-preview,
+.repo-sync-dialog .hub-path-preview {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.organize-dialog .hub-path-preview code,
+.repo-sync-dialog .hub-path-preview code {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.organize-dialog .smart-stats > span,
+.repo-sync-dialog .smart-stats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.repo-sync-dialog .smart-list label.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+}
+.repo-sync-dialog .smart-list bdi.grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.repo-sync-dialog .smart-list small {
+  white-space: nowrap;
+}
 .smart .smart-head,
 .smart .smart-tools,
 .smart-stats {
