@@ -24,6 +24,7 @@ type Entry = Row & {
   historyBatch?: number;
 };
 type Props = {
+  updates?:boolean;
   repairRoot?:string;
   repairProject:(root:string)=>void;
   onHub:(job:Job)=>void;
@@ -112,7 +113,25 @@ function exportHistory(rows: Entry[]) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 10000);
 }
 
+function UpdateProjects({rows,l,account,refresh,onQueueSync}:Props){
+ const [limit,extend]=useState(50);
+ const [query,search]=useState(""),[smart,openGit]=useState<Target>(),[hub,openHub]=useState<Entry|null>();
+ const groups=useMemo(()=>Array.from(projects(rows.filter(r=>!r.hiddenLibrary&&r.state==="done"&&r.root&&matches(r,query.trim().toLowerCase(),l))).values()),[rows,query,l]);
+ const spec=hub?.job.hub;
+ return <section className="card update-projects">
+ <h3><FolderSync size={21}/>{l("Update Downloaded Projects","تحديث المشاريع المحمّلة","Обновить загруженные проекты")}</h3>
+ <p>{l("Choose a saved project or open a folder. Review new releases and missing files before downloading.","اختر مشروعًا محفوظًا أو افتح مجلدًا لمراجعة الإصدارات الجديدة والملفات الناقصة قبل التحميل.","Выберите проект или папку и проверьте новые версии и недостающие файлы.")}</p>
+ <div className="line"><button className="primary" onClick={()=>openGit({repo:"",roots:[]})}><FolderOpen/>GitHub</button><button onClick={()=>openHub(null)}><FolderSync/>Hugging Face</button></div>
+ <input type="search" placeholder={l("Search projects","البحث في المشاريع","Поиск проектов")} value={query} onChange={e=>search(e.target.value)}/>
+ {groups.slice(0,limit).map(g=><div className="line update-row" key={g.key}><bdi className="grow">{g.name}</bdi>
+ {g.members[0].job.hub?[...g.roots].map(root=><button key={root} title={root} onClick={()=>openHub(g.members.find(m=>m.root===root))}><RefreshCw/>Hugging Face · {root.split(/[\\/]/).pop()}</button>):<button onClick={()=>openGit({repo:g.name,roots:[...g.roots],initial:g.roots.size===1?g.members[0].root:undefined})}><RefreshCw/>{l("Update","تحديث","Обновить")}</button>}</div>)}
+ {groups.length>limit&&<button onClick={()=>extend(limit+50)}>{l("Show More","عرض المزيد","Показать ещё")}</button>}
+ {smart&&<Smart target={smart} close={()=>openGit(undefined)} l={l} refresh={refresh}/>}
+ {hub!==undefined&&<RepoSync mode="update" initialRoot={hub?.root||""} repo={spec?.repo||""} kind={spec?.kind==="datasets"||spec?.kind==="spaces"?spec.kind:"models"} branch={hub?.job.branch||"main"} account={account||""} l={l} lang={document.documentElement.lang||"en"} onClose={()=>openHub(undefined)} onLinked={()=>{openHub(undefined);void refresh()}} onQueueFiles={s=>onQueueSync?.(s)}/>}
+ </section>
+}
 export function Catalog({repairRoot,repairProject,...props}:Props){
+  if(props.updates)return <UpdateProjects {...props} repairProject={repairProject}/>;
   if(repairRoot!==undefined) return <Repair root={repairRoot} l={props.l} busy={!!props.queue.length} account={props.account||""} refresh={props.refresh} onQueueFiles={spec=>props.onQueueSync?.(spec)}/>;
   return <BrowserCatalog {...props} repairProject={repairProject}/>;
 }

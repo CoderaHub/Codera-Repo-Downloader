@@ -997,3 +997,13 @@ main>[hidden]{display:none}
 .repair section { border-inline-start:3px solid var(--accent) }
 .repair [role=status]:empty {display:none}
 .repair [role=status] { padding:12px;border-radius:10px;background:var(--soft);color:var(--ink);overflow-wrap:anywhere }
+
+.repair label:has(> input[type="checkbox"]) {
+  display:inline-flex; flex-direction:row; align-items:center; gap:10px;
+  max-width:100%; min-height:32px; cursor:pointer;
+}
+.repair label > input[type="checkbox"] { flex:none; margin:0 }
+.update-projects {display:grid; gap:16px}
+.update-projects .line, .update-projects h3 {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.update-projects .update-row {border-block-start:1px solid var(--line);padding-block-start:12px}
+.update-projects bdi {overflow-wrap:anywhere}

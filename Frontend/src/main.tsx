@@ -1153,6 +1153,7 @@ function App() {
     l("Navigation","التنقل","Навигация"),
     l("Hugging Face Watchlist", "متابعة Hugging Face", "Наблюдение Hugging Face"),
     l("Project Repair","إصلاح المشاريع","Восстановление проектов"),
+    l("Project Update","تحديث المشاريع","Обновление проектов"),
   ];
   const toggleSidebarLabel = l("Toggle Sidebar", "طي أو توسيع الشريط", "Свернуть или развернуть панель");
   const icons = [
@@ -1168,11 +1169,11 @@ function App() {
     Terminal,
     ChartNoAxesCombined,
     BookOpen,
-    Globe, Terminal, ChartNoAxesCombined, Menu, Bell, FolderCog,
+    Globe, Terminal, ChartNoAxesCombined, Menu, Bell, FolderCog, RefreshCw,
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [repairRoot,setRepairRoot]=useState("");
-  const [keepRepair,keep]=useState(false);
+  const [keepRepair,keep]=useState(()=>!!localStorage.getItem("codera.pendingScan.v1"));
   useEffect(()=>{if(tab===17)keep(true)},[tab]);
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
   const [alphabetic, sortSidebar] = useState(localStorage.sidebarOrder === "alpha");
@@ -2962,9 +2963,9 @@ function App() {
             </section>
           )}
         </motion.div>
-          {[...(tab===2||tab===3?[tab]:[]),...(keepRepair||tab===17?[17]:[])].map(page=>(
+          {[...(tab===2||tab===3||tab===18?[tab]:[]),...(keepRepair||tab===17?[17]:[])].map(page=>(
             <div key={page} hidden={page!==tab} style={{display:page===tab?"contents":"none"}}>
-            <Catalog repairRoot={page===17?repairRoot:undefined} repairProject={root=>{setRepairRoot(root);navigate(17)}} mode={tab === 2 ? "library" : "history"}
+            <Catalog updates={page===18} repairRoot={page===17?repairRoot:undefined} repairProject={root=>{setRepairRoot(root);navigate(17)}} mode={tab === 2 ? "library" : "history"}
               account={account}
               onQueueSync={(spec) => {
                 const id = uid();
@@ -3009,7 +3010,7 @@ function App() {
                 };
                 queueHub(job);
               }}
-              onHub={updateHub} rows={rows.filter(r=>matches(r.job))} queue={queue} renderRow={report}
+              onHub={updateHub} rows={page===18?rows:rows.filter(r=>matches(r.job))} queue={queue} renderRow={report}
               l={l} note={note} refresh={() => hist.refetch()} />
             </div>))}
 
