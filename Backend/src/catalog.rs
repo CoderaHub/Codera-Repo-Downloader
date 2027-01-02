@@ -250,7 +250,7 @@ fn flat_files(root: &Path, prefix: &str, manifest: &Manifest) -> Result<Files> {
     Ok(files)
 }
 
-fn zip_manifest(reader: impl Read + std::io::Seek) -> Result<Option<String>> {
+pub(super) fn zip_manifest(reader: impl Read + std::io::Seek) -> Result<Option<String>> {
     let mut zip = zip::ZipArchive::new(reader)?;
     let mut manifest = None;
     for entry in zip.file_names() {

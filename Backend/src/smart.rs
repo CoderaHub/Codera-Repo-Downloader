@@ -123,6 +123,22 @@ fn source_valid<R: Read + std::io::Seek>(reader: R) -> bool {
     }
     true
 }
+fn same_snapshot(x:&Found,a:&Asset)->bool{
+    let load=||->Result<bool>{
+        let text=if x.entry.is_some(){
+            catalog::zip_manifest(fs::File::open(&x.path)?)?.context("Missing snapshot metadata")?
+        }else{
+            let p=x.path.with_file_name("Manifest.json");
+            catalog::ordinary(&p,false)?;
+            ensure!(p.metadata()?.len()<=8<<20,"Oversized manifest");
+            fs::read_to_string(p)?
+        };
+        let record:Value=serde_json::from_str(&text)?;
+        let sha=a.url.rsplit('/').next().unwrap_or_default();
+        Ok(sha.len()==40 && record["sha"]==sha && record["hashes"][&a.name]==x.digest)
+    };
+    load().unwrap_or(false)
+}
 fn inventory_for(root: &Path, p: &Project) -> Result<(Vec<Line>, Vec<String>)> {
     check_root(root)?;
     let mut warnings = vec![];
@@ -280,7 +296,9 @@ fn inventory_for(root: &Path, p: &Project) -> Result<(Vec<Line>, Vec<String>)> {
             for key in names(&p.repo, &r.tag, a) {
                 for x in map.get(&key).into_iter().flatten() {
                     let rel = x.path.strip_prefix(root)?;
-                    let matched = rel
+                    let snapshot=a.source && r.tag==format::SNAPSHOT_TAG;
+                    if snapshot && !same_snapshot(x,a){continue;}
+                    let matched = snapshot || rel
                         .iter()
                         .any(|part| belongs(&part.to_string_lossy(), &r.tag));
                     let exact = !a.digest.is_empty()
@@ -397,10 +415,16 @@ async fn plan(repo: &str, root: &Path) -> Result<(Project, Vec<Line>, Vec<String
 
 #[tauri::command]
 pub async fn smart_scan(repo: String, root: String) -> Result<Value, String> {
+    analysis::refresh_repository(&repository(&repo).map_err(|e|e.to_string())?);
     let (p, lines, warnings, key) = plan(&repo, Path::new(&root))
         .await
         .map_err(|e| e.to_string())?;
-    Ok(json!({"repo":p.repo,"lines":lines,"warnings":warnings,"key":key,"free":p.free}))
+    let first= !Path::new(&root).join("Releases").exists() && p.releases.iter().any(|r|r.tag!=format::SNAPSHOT_TAG)
+        && (crdb::was_snapshot(Path::new(&root)) || fs::read_dir(&root).into_iter().flatten().flatten().any(|e|{
+            let name=e.file_name().to_string_lossy().to_lowercase();
+            name.ends_with(" - source") || name.ends_with(" - source.zip") || name=="source.zip"
+        }));
+    Ok(json!({"first":first,"repo":p.repo,"lines":lines,"warnings":warnings,"key":key,"free":p.free}))
 }
 
 fn seed(folder: &Path, a: &Asset, x: &Found) -> Result<()> {
@@ -564,6 +588,7 @@ async fn update(
         }
         save(app, &job.id, &row)?;
         crdb::project(&root,&job.repo,&job.r.tag,"update",&json!({"bytes":row["result"]["bytes"]}),&row["result"]["hashes"])?;
+        crdb::checkpoint(app,&root,&job.repo)?;
     }
     Ok(json!(outputs))
 }
@@ -592,6 +617,25 @@ mod tests {
         assert!(belongs("RustyRAR v0.3.1.zip", "v0.3.1"));
         assert!(!belongs("RustyRAR v0.3.19.zip", "v0.3.1"));
         assert!(belongs("RustyRAR v0.3.1 - Update 1.zip", "v0.3.1"));
+    }
+    #[test]
+    fn snapshot_identity_requires_commit_and_hash()->Result<()>{
+        let root=new_dir(&std::env::temp_dir(),"snapshot-id")?;
+        let path=root.join("Source.zip");
+        fs::write(&path,"abc")?;
+        let digest=hash(fs::File::open(&path)?)?.1;
+        let sha="a".repeat(40);
+        let mut asset=Asset{name:"Source.zip".into(),size:0,digest:String::new(),url:format!("https://api.github.com/repos/a/b/zipball/{sha}"),selected:true,source:true};
+        let mut found=Found{path,entry:None,digest:digest.clone(),bytes:3,valid:true};
+        fs::write(root.join("Manifest.json"),json!({"sha":sha,"hashes":{"Source.zip":digest}}).to_string())?;
+        assert!(same_snapshot(&found,&asset));
+        asset.url.push('b');
+        assert!(!same_snapshot(&found,&asset));
+        asset.url.pop();
+        found.digest.clear();
+        assert!(!same_snapshot(&found,&asset));
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
     #[test]
     fn manual_files_and_zip() -> Result<()> {

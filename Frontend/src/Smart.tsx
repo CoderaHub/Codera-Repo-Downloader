@@ -24,6 +24,7 @@ type Item = {
   status: string;
 };
 type Plan = {
+  first?:boolean;
   key: string;
   repo: string;
   lines: Item[];
@@ -122,7 +123,7 @@ export function Smart({ target, l, close, refresh }: Props) {
       root: root.trim(),
     });
     set(next);
-    choose([]);
+    choose(next.first ? next.lines.flatMap((x,i)=>x.source&&x.new&&x.status==="missing"?[i]:[]) : []);
     show("all");
     search("");
     ask(false);

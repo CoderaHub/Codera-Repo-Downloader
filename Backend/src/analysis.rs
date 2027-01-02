@@ -81,6 +81,9 @@ struct Entry {
     bytes: usize,
 }
 
+pub(super) fn refresh_repository(repo:&str){
+    CACHE.lock().unwrap().entries.retain(|e|!e.key.repo.eq_ignore_ascii_case(repo));
+}
 const TTL: Duration = Duration::from_secs(60);
 static BUDGET: std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(16*1024*1024);
 #[tauri::command]
