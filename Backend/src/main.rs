@@ -320,6 +320,8 @@ async fn ready(app: &tauri::AppHandle, id: &str) -> Result<()> {
 }
 mod flat;
 mod layout;
+mod fair;
+mod reuse;
 mod history_pages;
 mod format;
 mod metrics;
@@ -530,20 +532,32 @@ fn database(app: &tauri::AppHandle) -> Result<rusqlite::Connection> {
 fn open_library(path: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
+    // Only local app libraries use WAL. Keep ephemeral and UNC paths on their default journal.
+    if path.is_absolute() && path.to_str().is_some_and(|p|p.as_bytes().get(1)==Some(&b':')) {
+        let mode:String=db.pragma_query_value(None,"journal_mode",|r|r.get(0))?;
+        if mode!="wal" {let _=db.pragma_update(None,"journal_mode","WAL");}
+    }
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,body TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS history_batch ON history(json_extract(body,'$.job.batch'));
          CREATE INDEX IF NOT EXISTS history_root ON history(json_extract(body,'$.root') COLLATE NOCASE);
+         CREATE TABLE IF NOT EXISTS objects(digest TEXT,job TEXT,path TEXT,PRIMARY KEY(digest,job,path));
+         CREATE INDEX IF NOT EXISTS object_jobs ON objects(job);
+         CREATE TRIGGER IF NOT EXISTS forget_objects AFTER DELETE ON history BEGIN DELETE FROM objects WHERE job=old.id; END;
          CREATE TABLE IF NOT EXISTS hub_roots(root TEXT PRIMARY KEY COLLATE NOCASE,body TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS organize_journal(id TEXT PRIMARY KEY,body TEXT NOT NULL);",
     )?;
     Ok(db)
 }
 fn save(app: &tauri::AppHandle, id: &str, data: &Value) -> Result<()> {
-    database(app)?.execute(
-        "INSERT OR REPLACE INTO history VALUES(?1,?2)",
-        [id, &data.to_string()],
-    )?;
+    let mut db=database(app)?;
+    let tx=db.transaction()?;
+    tx.execute("INSERT OR REPLACE INTO history VALUES(?1,?2)",[id, &data.to_string()])?;
+    if data["state"]=="done" {
+        tx.execute("DELETE FROM objects WHERE job=?1",[id])?;
+        reuse::index(&tx,id,data)?;
+    }
+    tx.commit()?;
     Ok(())
 }
 #[tauri::command]
@@ -943,6 +957,7 @@ fn main() {
             history_pages::job_status,
             layout::organize_releases,
             analysis::metadata_budget,
+            fair::set_bandwidth,
             audit,
             control,
             smoke_done,

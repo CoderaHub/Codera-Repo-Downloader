@@ -19,7 +19,7 @@ pub(super) async fn download_release(
     let url = format!("https://github.com/{repo}");
     let c = client()?;
     let mut names = std::collections::HashSet::new();
-    ensure!((1..=6).contains(&j.parallel), "Choose 1–6 downloads");
+    ensure!(j.parallel<=24, "Choose 1–24 downloads or all");
     ensure!(
         matches!(
             j.engine.as_str(),
@@ -135,10 +135,7 @@ pub(super) async fn download_release(
         "## Files and verification\n\n| File | Bytes | SHA-256 | Verification |\n"
     });
     report.push_str("|:---:|:---:|:---:|:---:|\n");
-    let width = j
-        .parallel
-        .min(selected.len())
-        .min(if j.lanes == 0 { 6 } else { j.lanes });
+    let width = fair::width(j.parallel,selected.len());
     let lanes = (j.lanes.clamp(1, 6) / width).max(1);
     let limit = if j.speed == 0 {
         0
@@ -165,7 +162,7 @@ pub(super) async fn download_release(
                 tracker.clone(),
             );
             tasks.spawn(accounts::SESSION.scope(accounts::identity()?, async move{let d=fetch(&app,&c,&j,&a,&path,lanes,limit,Some(tr)).await.map_err(|e|{
- let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":"failed","rate":0,"wait":0,"size":a.size,"done":0}));e})?;Ok::<_,anyhow::Error>((a,d,path.metadata()?.len()))}));
+ crate::fair::progress(&app,json!({"id":j.id,"file":a.name,"state":"failed","rate":0,"wait":0,"size":a.size,"done":0}));e})?;Ok::<_,anyhow::Error>((a,d,path.metadata()?.len()))}));
         }
         let Some(x) = tasks.join_next().await else {
             break;

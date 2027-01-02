@@ -92,6 +92,7 @@ async fn segmented(
             sample_bytes=0;
         } else if block==BLOCK {window=(window+1).min(lanes)}
         while let Some(data) = pending.remove(&pos) {
+            fair::consume(data.len()).await;
             out.write_all(&data)?;
             if let Some(tr) = tracker {
                 tr.add_transferred_bytes(data.len() as u64);
@@ -246,6 +247,7 @@ async fn transfer(
                     while let Some(chunk) = r.chunk().await? {
                         pos += chunk.len() as u64;
                         ensure!(total == 0 || pos <= total, "Excess data");
+                        fair::consume(chunk.len()).await;
                         out.write_all(&chunk)?;
                         if let Some(h)=&mut digest {h.update(&chunk);}
                         if let Some(tr) = tracker {
@@ -342,19 +344,23 @@ pub(super) async fn fetch(
     tracker: Option<std::sync::Arc<metrics::JobTracker>>,
 ) -> Result<String> {
     ensure!(official(&Url::parse(&a.url)?), "Untrusted host");
+    if !path.exists() && !path.with_file_name(format!(".{}.partial",a.name)).exists() {
+        ready(app,&j.id).await?;
+        reuse::find(app,a,path).await;
+    }
     let source = a.source && a.size == 0;
     let estimate = std::sync::atomic::AtomicU64::new(if source {
         estimate::hint(&j.batch).unwrap_or(0)
     } else { 0 });
     let unknown = tokio::sync::Notify::new();
     let mut known = a.size;
-    let task = controlled(c, a, path, lanes, limit, || status(app, &j.id), |state,done,size,rate,wait| {
+    let task = fair::PROJECT.scope(j.batch.clone(), controlled(c, a, path, lanes, limit, || status(app, &j.id), |state,done,size,rate,wait| {
         if size > 0 || state == "downloading" { known = size; }
         if source && size == 0 && state == "downloading" { unknown.notify_one(); }
         if source && state == "done" { estimate::remember(&j.batch,done); }
-        let _ = app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"done":done,
+        crate::fair::progress(&app,json!({"id":j.id,"file":a.name,"state":state,"done":done,
             "size":known,"estimate":estimate.load(std::sync::atomic::Ordering::Relaxed),"rate":rate,"wait":wait}));
-    }, tracker.as_ref());
+    }, tracker.as_ref()));
     let probe = async {
         unknown.notified().await;
         if estimate::hint(&j.batch).is_some() || accounts::skip_optional_request() { return; }
@@ -423,3 +429,111 @@ async fn controlled(
 }
 #[cfg(test)]
 include!("network_tests.rs");
+
+#[cfg(test)]
+mod workload {
+    use super::*;
+    #[tokio::test(flavor="multi_thread",worker_threads=4)]
+    async fn local_stress()->Result<()>{
+        if std::env::var("CODERA_LOCAL_STRESS").as_deref()!=Ok("1"){return Ok(())}
+        use std::net::TcpListener;
+        let root=new_dir(&std::env::temp_dir(),"stress")?;
+        let start=Instant::now();
+        let size=20_u64*1024*1024*1024;
+        ensure!(fs2::available_space(&root)?>size+4*1024*1024*1024u64,"Disk space");
+        let server=TcpListener::bind("127.0.0.1:0")?;
+        let url=format!("http://{}",server.local_addr()?);
+        let writer=std::thread::spawn(move||->Result<()>{
+            let(mut stream,_)=server.accept()?;
+            stream.set_write_timeout(Some(Duration::from_secs(60)))?;
+            let mut request=[0u8;2048];
+            let _=stream.read(&mut request)?;
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n")?;
+            let block=vec![7u8;1024*1024];
+            for _ in 0..size/block.len() as u64{stream.write_all(&block)?}
+            Ok(())
+        });
+        let client=Client::builder().no_proxy().build()?;
+        let a=Asset{name:"stress.bin".into(),url,size,digest:String::new(),source:false,selected:true};
+        let target=root.join(&a.name);
+        let d=fair::PROJECT.scope("stress".into(),transfer(&client,&a,&target,1,0,|_,_,_,_,_|{},None)).await?;
+        writer.join().unwrap()?;
+        assert_eq!(target.metadata()?.len(),size);
+        assert_eq!(d.len(),64);
+        eprintln!("20 GiB loopback including disk SHA256: {:?}",start.elapsed());
+        fs::remove_file(target)?;
+        let t=Instant::now();
+        let mut projects=tokio::task::JoinSet::new();
+        for i in 0..10 {
+            let dir=new_dir(&root,&format!("project-{i}"))?;
+            projects.spawn(async move{
+                for k in 0..1000{
+                    fair::acquire(&format!("p{i}"),1024).await;
+                    fs::write(dir.join(format!("{k}.txt")),[i as u8;1024])?;
+                }
+                let mut files=0;
+                for entry in fs::read_dir(&dir)?{
+                    assert_eq!(fs::read(entry?.path())?,[i as u8;1024]);
+                    files+=1;
+                }
+                assert_eq!(files,1000);
+                Ok::<_,anyhow::Error>(())
+            });
+        }
+        while let Some(result)=projects.join_next().await{result??;}
+        eprintln!("10 concurrent projects, 10000 local files: {:?}",t.elapsed());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[tokio::test(flavor="multi_thread",worker_threads=4)]
+async fn ten_parallel_loopback_projects()->Result<()>{
+    use std::net::TcpListener;
+    let dir=new_dir(&std::env::temp_dir(),"ten-projects")?;
+    let server=TcpListener::bind("127.0.0.1:0")?;
+    let host=server.local_addr()?;
+    let size=512*1024;
+    let writer=std::thread::spawn(move||->Result<()>{
+        let mut clients=vec![];
+        for _ in 0..10{
+            let (mut socket,_)=server.accept()?;
+            socket.set_read_timeout(Some(Duration::from_secs(10)))?;
+            socket.set_write_timeout(Some(Duration::from_secs(10)))?;
+            let mut buf=[0u8;1024];let _=socket.read(&mut buf)?;
+            clients.push(socket);
+        }
+        for socket in &mut clients{
+            write!(socket,"HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n")?;
+        }
+        for _ in 0..32{
+            for socket in &mut clients{socket.write_all(&[1u8;16384])?;}
+        }
+        Ok(())
+    });
+    let c=Client::builder().no_proxy().build()?;
+    let digest=format!("sha256:{}",hex_digest(Sha256::digest(vec![1u8;size])));
+    let mut requests=tokio::task::JoinSet::new();
+    let start=Instant::now();
+    fair::set_bandwidth(2048);
+    for i in 0..10{
+        let a=Asset{name:format!("file{i}"),url:format!("http://{host}/{i}"),size:size as u64,digest:digest.clone(),source:false,selected:true};
+        let path=dir.join(&a.name);
+        let client=c.clone();
+        requests.spawn(async move{
+            let d=fair::PROJECT.scope(format!("parallel-{i}"),transfer(&client,&a,&path,1,0,|_,_,_,_,_|{},None)).await?;
+            ensure!(format!("sha256:{d}")==a.digest,"hash");
+            Ok::<_,anyhow::Error>(start.elapsed())
+        });
+    }
+    let mut times=vec![];
+    while let Some(result)=requests.join_next().await{times.push(result??);}
+    fair::set_bandwidth(0);
+    writer.join().unwrap()?;
+    assert_eq!(times.len(),10);
+    eprintln!("Ten loopback projects, 2 MiB/s shared: {times:?}");
+    ensure!(start.elapsed()>=Duration::from_secs(2),"Shared cap ignored");
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

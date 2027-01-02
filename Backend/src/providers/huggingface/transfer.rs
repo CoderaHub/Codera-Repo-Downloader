@@ -13,7 +13,7 @@ pub(crate) async fn api_pub(c: &Client, path: &str, key: &str) -> Result<Value> 
 }
 
 fn progress(app: &tauri::AppHandle, j: &Job, a: &Asset, state: &str, n: u64, rate: u64, wait: u64) {
-    let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":state,"size":a.size,"done":n,"rate":rate,"wait":wait}));
+    crate::fair::progress(&app,json!({"id":j.id,"file":a.name,"state":state,"size":a.size,"done":n,"rate":rate,"wait":wait}));
 }
 async fn check(path: PathBuf, a: Asset) -> Result<String> {
     tokio::task::spawn_blocking(move || checked(&path, &a)).await?
@@ -105,6 +105,14 @@ async fn receive(
         };
         let Some(b) = chunk else { break };
         ensure!(b.len() as u64 <= a.size - pos, "Excess data");
+        let permit=crate::fair::acquire(&j.batch,b.len());
+        tokio::pin!(permit);
+        loop {
+            tokio::select! {
+                _=&mut permit=>break,
+                _=tokio::time::sleep(Duration::from_millis(100))=>ready(app,&j.id).await?,
+            }
+        }
         file.write_all(&b)?;
         tracker.add_transferred_bytes(b.len() as u64);
         pos += b.len() as u64;
@@ -218,7 +226,9 @@ async fn fetch_one(
     if !owned {
         tracker.add_reused_bytes(a.size);
     }
-    if owned {
+    let reused=owned && !spec.import && !spec.cli && !child(&dir,&partial(&j,&a.name),false)?.exists() && crate::reuse::find(&app,&a,&path).await;
+    if reused {tracker.add_reused_bytes(a.size);}
+    if owned && !reused {
         ensure!(!spec.import, "Missing local file: {}", a.name);
         let part = child(&dir, &partial(&j, &a.name), false)?;
         if spec.cli {
@@ -384,7 +394,7 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         let width = if spec.cli {
             1
         } else {
-            j.parallel.clamp(1, 6).min(files.len())
+            crate::fair::width(j.parallel,files.len())
         };
         let limit = if j.speed == 0 {
             0
