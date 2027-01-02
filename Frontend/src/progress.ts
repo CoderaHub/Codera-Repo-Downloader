@@ -1,4 +1,4 @@
-import { formatDurationSeconds } from "./format";
+import { formatDurationSeconds } from "./format.ts";
 
 /**
  * Unified transfer rate smoothing and ETA estimation parameters.
