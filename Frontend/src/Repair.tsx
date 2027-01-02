@@ -72,7 +72,7 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
     finally{wait(false);await sync().catch(e=>note(String(e)))}
  };
  const clear=()=>{show([]);note("")};
- useEffect(()=>{if(root&&!working){select([root]);setRepo("");setHF(false);clear()}},[root]);
+ useEffect(()=>{if(root&&!working){select([root]);enter("");setRepo("");setHF(false);clear()}},[root]);
  const resumeKey="codera.pendingScan.v1";
  type ScanInput=Input & {hashes:boolean;archives:boolean;force:boolean;workers:number;eco:boolean};
  const inspect=(inputs:ScanInput[])=>run(async()=>{
@@ -86,7 +86,18 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
       }
     }finally{localStorage.removeItem(resumeKey)}
  });
- const scan=()=>inspect(roots.map(root=>({root,mode,hashes,archives,force,workers,eco,repo:roots.length===1?repo:"",hf,template})));
+ const path=typed.trim().replace(/^"|"$/g,"").trim();
+ const pathKey=(v:string)=>/^(?:[a-z]:|\\\\)/i.test(v)?v.replace(/\//g,"\\").replace(/\\+$/,"").toLowerCase():v;
+ const targets=path&&!roots.some(x=>pathKey(x)===pathKey(path))?[...roots,path]:roots;
+ const addFolder=()=>{
+   if(targets!==roots){select(targets);if(targets.length>1)setRepo("");clear()}
+   enter("");
+ };
+ const scan=()=>{
+   if(!targets.length||working)return;
+   addFolder();
+   return inspect(targets.map(root=>({root,mode,hashes,archives,force,workers,eco,repo:targets.length===1?repo:"",hf,template})));
+ };
  const resumed=React.useRef(false);
  useEffect(()=>{
     if(resumed.current||busy||working)return;
@@ -126,14 +137,15 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
  <h3><FolderCog/>{l("1. Select projects","١. اختيار المشاريع","1. Выбор проектов")}</h3>
  <div className="line"><button onClick={()=>run(async()=>{
    const paths=await open({directory:true,multiple:true});
-   if(paths){select(Array.isArray(paths)?paths:[paths]);clear();setRepo("");setHF(false)}
+   if(paths){enter("");select(Array.isArray(paths)?paths:[paths]);clear();setRepo("");setHF(false)}
  })} disabled={working}><FolderOpen/>{l("Choose folders","اختيار المجلدات","Выбрать папки")}</button>
  {roots.map(p=><bdi key={p} style={{overflowWrap:"anywhere"}}>{p}</bdi>)}</div>
  <fieldset disabled={working}>
- <div className="line"><input dir="ltr" placeholder={l("Or paste a project folder path","أو الصق مسار مجلد المشروع","Или вставьте путь к проекту")} value={typed} onChange={e=>enter(e.target.value)}/>
- <button disabled={!typed.trim()} onClick={()=>{const path=typed.trim().replace(/^"|"$/g,"");if(!roots.includes(path)){select([...roots,path]);setRepo("");clear()}enter("")}}>{l("Add Folder","إضافة مجلد","Добавить папку")}</button>
- {roots.length>0&&<button onClick={()=>{select([]);setRepo("");clear()}}>{l("Clear Selection","إلغاء التحديد","Сбросить")}</button>}</div>
- {roots.length===1&&<div className="line"><select aria-label={l("Source","المصدر","Источник")} value={hf?1:0} onChange={e=>{setHF(e.target.value==="1");clear()}}><option value="0">GitHub</option><option value="1">Hugging Face</option></select>
+ <div className="line"><input dir="ltr" placeholder={l("Or paste a project folder path","أو الصق مسار مجلد المشروع","Или вставьте путь к проекту")} value={typed} onChange={e=>{enter(e.target.value);clear()}}
+ onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing&&path){e.preventDefault();addFolder()}}}/>
+ <button disabled={!path} onClick={addFolder}>{l("Add Folder","إضافة مجلد","Добавить папку")}</button>
+ {roots.length>0&&<button onClick={()=>{select([]);enter("");setHF(false);setRepo("");clear()}}>{l("Clear Selection","إلغاء التحديد","Сбросить")}</button>}</div>
+ {targets.length===1&&<div className="line"><select aria-label={l("Source","المصدر","Источник")} value={hf?1:0} onChange={e=>{setHF(e.target.value==="1");clear()}}><option value="0">GitHub</option><option value="1">Hugging Face</option></select>
  <input className="grow" dir="ltr" value={repo} placeholder={l("Auto-detect or enter owner/repository","كشف تلقائي أو أدخل owner/repository","Авто или owner/repository")} onChange={e=>{setRepo(e.target.value);clear()}}/></div>}
  <label>{l("Release name template · blank keeps original names","قالب تسمية الإصدارات · اتركه فارغًا للحفاظ على الأسماء","Шаблон названия · пусто для исходных имён")}
  <input dir="ltr" placeholder="{project} {tag}" value={template} onChange={e=>{name(e.target.value);localStorage.repairTemplate=e.target.value;clear()}}/></label>
@@ -142,9 +154,9 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
  {mode!=="quick"&&<div className="line"><label>{l("Parallel Files","الملفات المتوازية","Параллельные файлы")}<select value={workers} onChange={e=>W(Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n}>{n}</option>)}</select></label><label><input type="checkbox" checked={eco} onChange={()=>E(!eco)}/>{l("Reduce Disk Load","تقليل ضغط القراءة","Снизить нагрузку")}</label></div>}
  {mode==="custom"&&<div className="line"><label><input type="checkbox" checked={hashes||archives} disabled={archives} onChange={()=>{H(!hashes);clear()}}/> SHA-256</label><label><input type="checkbox" checked={archives} onChange={()=>{A(!archives);clear()}}/>{l("Inspect Archives","فحص الأرشيفات","Проверить архивы")}</label></div>}
  {mode!=="quick"&&(mode==="deep"||hashes||archives)&&<label><input type="checkbox" checked={force} onChange={()=>{F(!force);clear()}}/>{l("Force Full Verification","إعادة التحقق الكامل دون استخدام النتائج السابقة","Полная проверка без кеша")}</label>}
- <button className="primary" disabled={!roots.length} onClick={scan}><ScanSearch/>{l("2. Analyze","٢. تحليل","2. Анализ")}</button>
+ <button className="primary" disabled={!targets.length} onClick={scan}><ScanSearch/>{l("2. Analyze","٢. تحليل","2. Анализ")}</button>
  </fieldset>
- {busy&&<p>{l("Finish the queue before applying repairs.","أكمل الطابور قبل تنفيذ الإصلاح.","Дождитесь завершения очереди.")}</p>}
+ {busy&&<p>{l("You can analyze other folders now. Finish the queue to apply changes or undo repairs.","يمكنك فحص المجلدات الأخرى الآن. انتظر انتهاء الطابور لتطبيق التغييرات أو التراجع عنها.","Можно проверить другие папки. Для применения или отмены изменений дождитесь завершения очереди.")}</p>}
  {working&&<p>{l("You can switch pages during the scan.","يمكنك الانتقال إلى صفحات أخرى أثناء الفحص.","Во время проверки можно сменить страницу.")}</p>}
  {working&&<Monitor l={l}/>}
  <p role="status">{working?l("Working…","جارٍ التنفيذ…","Обработка…"):message}</p>
