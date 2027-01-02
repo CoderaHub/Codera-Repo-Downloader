@@ -36,7 +36,10 @@ fn open(path: &Path, new: bool, write: bool) -> Result<Connection> {
     } else {
         ensure!(
             db.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? == 1129464898
-                && db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1,
+                && matches!(
+                    db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+                    1 | 2
+                ),
             "Unknown database version"
         );
         ensure!(
@@ -78,6 +81,11 @@ fn record(
     }
     let mut db = open(path, new, true)?;
     let tx = db.transaction()?;
+    if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1 {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS events_tag_time ON events(tag,at); PRAGMA user_version=2;",
+        )?;
+    }
     if new {
         tx.execute(
             "INSERT INTO project VALUES(?1,?2)",
@@ -286,7 +294,8 @@ pub fn restore(db: &Connection, root: &Path, repo: &str) -> Result<bool> {
         let mut h = [0u8; 100];
         fs::File::open(&target)?.read_exact(&mut h)?;
         ensure!(
-            h[68..72] == 1129464898u32.to_be_bytes() && h[60..64] == 1u32.to_be_bytes(),
+            h[68..72] == 1129464898u32.to_be_bytes()
+                && (h[60..64] == 1u32.to_be_bytes() || h[60..64] == 2u32.to_be_bytes()),
             "Unrecognized database; keep original"
         );
         if let Ok((owner, _)) = identify(root) {
@@ -368,4 +377,9 @@ fn restore_verified_and_preserve_damage() -> Result<()> {
     assert_eq!(fs::read_dir(&root)?.count(), 2);
     fs::remove_dir_all(root)?;
     Ok(())
+}
+
+pub fn details(root: &Path) -> Result<Value> {
+    let db = open(&root.join("Project.crdb"), false, false)?;
+    Ok(db.query_row("SELECT id,repo,(SELECT count(*) FROM files),(SELECT count(*) FROM events),(SELECT user_version FROM pragma_user_version) FROM project",[],|r|Ok(json!({"id":r.get::<_,String>(0)?,"repo":r.get::<_,String>(1)?,"files":r.get::<_,i64>(2)?,"events":r.get::<_,i64>(3)?,"version":r.get::<_,i64>(4)?})))?)
 }

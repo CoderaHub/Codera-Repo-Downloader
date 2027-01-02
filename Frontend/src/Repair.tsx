@@ -14,6 +14,7 @@ type Props={root:string;l:L;busy:boolean;account:string;refresh:()=>Promise<unkn
 const call=<T,>(action:string,input:unknown)=>invoke<T>("repair",{action,input});
 type EventRow={at:number;kind:string;tag:string};
 function ProjectHistory({p,l}:{p:Result;l:L}){
+ const [details,describe]=useState<{repo:string;id:string;version:number;files:number;events:number}>();
  const [events,set]=useState<EventRow[]>(),[error,fail]=useState("");
  function download(csv:boolean){
  const clean=(s:string)=>'"'+(/^[=+@\\s-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
@@ -21,6 +22,8 @@ function ProjectHistory({p,l}:{p:Result;l:L}){
  const a=document.createElement("a");a.download="Project-Report."+(csv?"csv":"json");a.href=URL.createObjectURL(new Blob([content],{type:csv?"text/csv":"application/json"}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
  }
  return <><div className="line"><button onClick={()=>{fail("");void call<EventRow[]>("events",p.input).then(set).catch(e=>fail(String(e)))}}>{l("Project History","سجل المشروع","История проекта")}</button>
+ <button onClick={()=>void call<NonNullable<typeof details>>("details",p.input).then(describe).catch(e=>fail(String(e)))}>{l("Database Details","تفاصيل قاعدة البيانات","Сведения о базе")}</button>
+ {details&&<p><bdi>{details.repo} · SQLite v{details.version} · {details.id}</bdi> · {l("Files","الملفات","Файлы")} {details.files} · {l("Events","الأحداث","События")} {details.events}</p>}
  <button onClick={()=>download(false)}>{l("Export Report","تصدير التقرير","Экспорт отчёта")} · JSON</button>
  {events&&<button onClick={()=>download(true)}>CSV</button>}</div>
  {error&&<p>{error}</p>}{events&&<div style={{maxHeight:240,overflow:"auto"}}>{events.map((e,i)=><p key={i}>{new Date(e.at*1000).toLocaleString()} · {e.kind} · <bdi>{e.tag}</bdi></p>)}</div>}</>

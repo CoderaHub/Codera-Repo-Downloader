@@ -74,6 +74,15 @@ fn inventory(
         ) {
             continue;
         }
+        if p.extension().is_some_and(|ext| ext == "crdb")
+            && p.file_stem().and_then(|v| v.to_str()).is_some_and(|v| {
+                v.strip_prefix("Recovered-")
+                    .or_else(|| v.strip_prefix("Damaged-"))
+                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            })
+        {
+            continue;
+        }
         let size = p.metadata()?.len();
         if name.ends_with(".partial") {
             warnings.push(format!("Incomplete: {name}"))
@@ -302,12 +311,17 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
     progress::phase("compare")?;
     if deep {
         let legacy = root.join("Manifest.json");
+    let mut verified = Map::new();
         if legacy.is_file() && legacy.metadata()?.len() <= 8388608 {
             catalog::ordinary(&legacy, false)?;
             if let Ok(v) = serde_json::from_reader::<_, Value>(fs::File::open(&legacy)?) {
                 if let Some(old) = v["local_sha256"].as_object() {
                     for (k, d) in old {
-                        if files.get(k).map(String::as_str) != d.as_str() {
+                        if let Some(digest) =
+                            files.get(k).filter(|h| Some(h.as_str()) == d.as_str())
+                        {
+                            verified.insert(k.clone(), digest.clone());
+                        } else {
                             warnings.push(format!("Missing or changed: {k}"));
                         }
                     }
@@ -318,6 +332,18 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
     let detected = origin(root)
         .or_else(|| crdb::identify(root).ok())
         .or_else(|| {
+        .or_else(|| {
+            let file = root.join("Manifest.json");
+            catalog::ordinary(&file, false).ok()?;
+            if file.metadata().ok()?.len() > 8388608 {
+                return None;
+            }
+            let value: Value = serde_json::from_reader(fs::File::open(file).ok()?).ok()?;
+            Some((
+                repository(value["repository"].as_str()?).ok()?,
+                s(&value, "source").starts_with("https://huggingface.co/"),
+            ))
+        })
             known
                 .first()
                 .map(|r| (s(&r["job"], "repo"), !r["job"]["hub"].is_null()))
@@ -441,7 +467,12 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
                 warnings.push(format!("Project.crdb: {e}"));
                 let available=db.query_row("SELECT EXISTS(SELECT 1 FROM project_recovery WHERE root=?1 AND repo=?2 COLLATE NOCASE)",[root.to_string_lossy().as_ref(),repo.as_str()],|r|r.get::<_,bool>(0)).unwrap_or(false);
                 if available {
-                    steps.push(Step{from:String::new(),to:"Project.crdb".into(),body:"restore".into(),stamp:String::new()});
+                    steps.push(Step {
+                        from: String::new(),
+                        to: "Project.crdb".into(),
+                        body: "restore".into(),
+                        stamp: String::new(),
+                    });
                 }
             }
         } else {
@@ -562,7 +593,7 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
     let key = hex_digest(Sha256::digest(serde_json::to_vec(&steps)?));
     Ok(
         json!({"root":req.root,"repo":repo,"hf":hf,"kind":prefix.trim_end_matches('/'),"count":files.len(),"warnings":warnings,"duplicates":duplicates,"key":key,
- "steps":steps.iter().map(|x|json!({"from":x.from,"to":x.to,"restore":x.to=="Project.crdb" && x.body=="restore"})).collect::<Vec<_>>(),"internal":steps}),
+ "steps":steps.iter().map(|x|json!({"from":x.from,"to":x.to,"restore":x.to=="Project.crdb" && x.body=="restore"})).collect::<Vec<_>>(),"verified":verified,"internal":steps}),
     )
 }
 
@@ -692,6 +723,7 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
     if action=="events"{return crdb::history(root)}
     if action=="rebuild" {
         let preview=plan(&db,&req)?;
+    if action=="details"{return crdb::details(root)}
         ensure!(preview["key"]==input["key"],"Preview changed");
         let repo=s(&preview,"repo");
         ensure!(!repo.is_empty(),"Identify the repository first");
@@ -731,6 +763,7 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
     let mut report=plan(&db,&req)?;
     let steps:Vec<Step>=serde_json::from_value(report.as_object_mut().unwrap().remove("internal").unwrap())?;
     if action=="scan"{progress::check()?;return Ok(report)}
+    let verified:Map=serde_json::from_value(report.as_object_mut().unwrap().remove("verified").unwrap())?;
     ensure!(action=="apply" && report["key"]==input["key"],"Preview has changed. Scan again");
     let choices:Vec<usize>=serde_json::from_value(input["choices"].clone())?;
     let mut selected:Vec<_>=steps.into_iter().enumerate().filter(|(i,_)|choices.contains(i)).map(|(_,s)|s).collect();
@@ -744,7 +777,10 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
         if create{progress::phase("commit")?;crdb::restore(&db,root,&repo)?;}
         else{crdb::validate(root,&repo)?;}
     }
-    if create {progress::phase("commit")?;crdb::project(root,&repo,"","registered",&json!({}),&Value::Null)?;}
+    if create {
+        progress::phase("commit")?;
+        crdb::project(root,&repo,"","registered",&json!({"imported":verified.len()}),&json!(verified))?;
+    }
     let id=if selected.is_empty()&&create{String::new()}else{mutate(&db,root,&selected)?};
     if root.join("Project.crdb").exists(){
        crdb::project(root,&repo,"","repair",&json!({"id":id,"mode":req.mode,"actions":actions}),&Value::Null)?;
