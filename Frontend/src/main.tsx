@@ -3145,7 +3145,8 @@ async function start() {
     });
   }
   await guardClose();
-  createRoot(document.getElementById("root")!).render(
+  const host = document.getElementById("root")! as HTMLElement & {coderaRoot?:ReturnType<typeof createRoot>};
+  (host.coderaRoot ??= createRoot(host)).render(
     <QueryClientProvider client={qc}>
       <App />
     </QueryClientProvider>,
