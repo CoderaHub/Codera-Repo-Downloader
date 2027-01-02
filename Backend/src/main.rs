@@ -324,6 +324,7 @@ mod fair;
 mod reuse;
 mod crdb;
 mod repair;
+mod repair_progress;
 mod history_pages;
 mod format;
 mod metrics;
@@ -663,8 +664,8 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         }
         if j.links {
             shortcut(&root, "GitHub-Repository.url", &url)?;
-            if let Ok(u) = Url::parse(&j.home) {
             shortcut(&root,"GitHub-Releases.url",&format!("{url}/releases"))?;
+            if let Ok(u) = Url::parse(&j.home) {
                 if matches!(u.scheme(), "http" | "https") && u.host().is_some() {
                     shortcut(&root, "Official-Website.url", &j.home)?
                 }
@@ -678,10 +679,10 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     } else {
         new_dir(&layout::destination(&root, r.direct, &r.tag)?, &j.name)?
     };
-    let checkpoint = previous.filter(|v| v.get("packing").is_some());
     if j.docs && !r.direct {
         crdb::project(&root,&repo,&r.tag,"started",&json!({"job":j.id}),&Value::Null)?;
     }
+    let checkpoint = previous.filter(|v| v.get("packing").is_some());
     if let Some(saved) = checkpoint {
         ensure!(
             saved["job"] == serde_json::to_value(j)? && j.engine != "none",
@@ -739,10 +740,10 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     let summary = tracker.finalize(outcome);
     row["summary"] = json!(summary);
     save(app, &j.id, &row)?;
-    if j.docs && row["smart"] != true {
     if j.docs && !r.direct {
         crdb::project(&root,&repo,&r.tag,outcome,&json!({"job":j.id,"bytes":row["result"]["bytes"],"summary":row["summary"]}),&row["result"]["hashes"])?;
     }
+    if j.docs && row["smart"] != true {
         let message = if result.is_ok() {
             "Verified locally".into()
         } else {
@@ -968,6 +969,7 @@ fn main() {
             analysis::metadata_budget,
             fair::set_bandwidth,
             repair::repair,
+            repair_progress::repair_status,
             audit,
             control,
             smoke_done,

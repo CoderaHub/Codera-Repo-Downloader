@@ -1,5 +1,6 @@
 //! Local-only repair. A preview never grants authority to arbitrary frontend paths.
 use super::*;
+use crate::repair_progress as progress;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 type Map = BTreeMap<String, String>;
@@ -17,6 +18,12 @@ struct Request {
     hf: bool,
     mode: String,
     template: String,
+    #[serde(default)]
+    force: bool,
+    #[serde(default)]
+    hashes: bool,
+    #[serde(default)]
+    archives: bool,
 }
 pub(super) fn walk(
     dir: &Path,
@@ -25,11 +32,20 @@ pub(super) fn walk(
     files: &mut Map,
     warnings: &mut Vec<String>,
 ) -> Result<()> {
+    inspect(dir, base, deep, files, warnings, None, true)
+}
+fn inventory(
+    dir: &Path,
+    base: &Path,
+    items: &mut Vec<(String, u64)>,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
     ensure!(
         dir.strip_prefix(base)?.components().count() < 64,
         "Folder nesting exceeds 64"
     );
     for entry in fs::read_dir(dir)? {
+        progress::check()?;
         let p = entry?.path();
         let name = p
             .strip_prefix(base)?
@@ -43,47 +59,173 @@ pub(super) fn walk(
             continue;
         }
         if isdir {
-            walk(&p, base, deep, files, warnings)?;
+            inventory(&p, base, items, warnings)?;
+            continue;
+        }
+        if matches!(
+            p.file_name().and_then(|n| n.to_str()),
+            Some(
+                "Project.crdb"
+                    | "Project.crdb-journal"
+                    | "Release.crdb-journal"
+                    | "Project.crdb-wal"
+                    | "Project.crdb-shm"
+            )
+        ) {
             continue;
         }
         let size = p.metadata()?.len();
         if name.ends_with(".partial") {
             warnings.push(format!("Incomplete: {name}"))
         }
-        let digest = if deep {
-            hash(fs::File::open(&p)?)?.1
-        } else {
-            size.to_string()
-        };
-        if deep && name.to_ascii_lowercase().ends_with(".zip") {
-            let result = (|| -> Result<()> {
-                let mut z = zip::ZipArchive::new(fs::File::open(&p)?)?;
-                let mut total = 0u64;
-                for i in 0..z.len() {
-                    let mut entry = z.by_index(i)?;
-                    total = total.saturating_add(entry.size());
-                    ensure!(total <= 64u64 << 30, "Archive scan limit");
-                    ensure!(entry.enclosed_name().is_some(), "Invalid path");
-                    let expected = entry.size();
-                    ensure!(
-                        std::io::copy(
-                            &mut entry.by_ref().take(expected.saturating_add(1)),
-                            &mut std::io::sink()
-                        )? == expected,
-                        "Invalid entry"
-                    );
-                }
-                Ok(())
-            })();
-            if let Err(e) = result {
-                warnings.push(format!("{name}: {e}"))
-            }
-        } else if deep && archives::special(&p) && archives::audit(&p).is_err() {
-            warnings.push(format!("Review archive: {name}"))
-        }
-        files.insert(name, digest);
+        progress::add(size);
+        items.push((name, size));
     }
     Ok(())
+}
+pub(super) fn inspect(
+    dir: &Path,
+    base: &Path,
+    deep: bool,
+    files: &mut Map,
+    warnings: &mut Vec<String>,
+    cache: Option<&Connection>,
+    archives_on: bool,
+) -> Result<()> {
+    use rusqlite::OptionalExtension;
+    progress::phase("inventory")?;
+    let mut items = vec![];
+    inventory(dir, base, &mut items, warnings)?;
+    if let Some(db) = cache {
+        db.execute_batch("CREATE TABLE IF NOT EXISTS repair_cache(path TEXT PRIMARY KEY,signature TEXT,digest TEXT)")?;
+    }
+    let mut pending = Vec::new();
+    let width = progress::width();
+    let mut writes = Vec::new();
+    let flush = |batch: &mut Vec<(String, String, String)>| -> Result<()> {
+        if let Some(db) = cache {
+            let tx = db.unchecked_transaction()?;
+            {
+                let mut stmt =
+                    tx.prepare_cached("INSERT OR REPLACE INTO repair_cache VALUES(?1,?2,?3)")?;
+                for (path, sig, digest) in batch.drain(..) {
+                    stmt.execute([path, sig, digest])?;
+                }
+            }
+            tx.commit()?;
+        }
+        Ok(())
+    };
+    let count = items.len();
+    for (idx, (name, size)) in items.into_iter().enumerate() {
+        progress::check()?;
+        let p = base.join(&name);
+        catalog::ordinary(&p, false)?;
+        if !deep {
+            files.insert(name, size.to_string());
+            progress::finish(size, false);
+            continue;
+        }
+        let modified = p.metadata()?.modified()?;
+        let sig = format!("{modified:?}/{size}/{archives_on}");
+        let hit = if let Some(db) = cache {
+            db.prepare_cached("SELECT digest FROM repair_cache WHERE path=?1 AND signature=?2")?
+                .query_row([p.to_string_lossy().as_ref(), &sig], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()?
+        } else {
+            None
+        };
+        if let Some(d) = hit {
+            files.insert(name, d);
+            progress::finish(size, true);
+        } else {
+            pending.push((name, size, p, modified, sig));
+        }
+        if pending.is_empty() || (idx + 1 < count && pending.len() < width) {
+            continue;
+        }
+        let process = |(name, size, p, modified, sig): (
+            String,
+            u64,
+            PathBuf,
+            std::time::SystemTime,
+            String,
+        )|
+         -> Result<_> {
+            progress::begin(&name);
+            let digest = hash(progress::Reader(fs::File::open(&p)?, true))?.1;
+            let mut warnings = Vec::new();
+            if archives_on && name.to_ascii_lowercase().ends_with(".zip") {
+                let result = (|| -> Result<()> {
+                    let mut z = zip::ZipArchive::new(fs::File::open(&p)?)?;
+                    let mut total = 0u64;
+                    for i in 0..z.len() {
+                        let mut entry = z.by_index(i)?;
+                        total = total.saturating_add(entry.size());
+                        ensure!(total <= 64u64 << 30, "Archive scan limit");
+                        ensure!(entry.enclosed_name().is_some(), "Invalid path");
+                        let expected = entry.size();
+                        ensure!(
+                            std::io::copy(
+                                &mut progress::Reader(
+                                    entry.by_ref().take(expected.saturating_add(1)),
+                                    false
+                                ),
+                                &mut std::io::sink()
+                            )? == expected,
+                            "Invalid entry"
+                        );
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = result {
+                    warnings.push(format!("{name}: {e}"))
+                }
+            } else if archives_on && archives::special(&p) && archives::audit(&p).is_err() {
+                warnings.push(format!("Review archive: {name}"))
+            }
+            progress::check()?;
+            let after = p.metadata()?;
+            ensure!(
+                after.len() == size && after.modified()? == modified,
+                "File changed during scan: {name}"
+            );
+            progress::finish(0, false);
+            Ok((name, p, sig, digest, warnings))
+        };
+        let results = if pending.len() == 1 {
+            vec![process(pending.pop().unwrap())?]
+        } else {
+            std::thread::scope(|scope| -> Result<Vec<_>> {
+                let jobs = pending
+                    .drain(..)
+                    .map(|item| scope.spawn(move || progress::worker(|| process(item))))
+                    .collect::<Vec<_>>();
+                jobs.into_iter()
+                    .map(|job| {
+                        job.join()
+                            .map_err(|_| anyhow::anyhow!("Scan worker stopped"))?
+                    })
+                    .collect()
+            })?
+        };
+        for (name, p, sig, digest, issues) in results {
+            if cache.is_some() && issues.is_empty() {
+                writes.push((p.to_string_lossy().into_owned(), sig, digest.clone()));
+                if writes.len() >= 64 || size >= 8 * 1024 * 1024 {
+                    flush(&mut writes)?;
+                }
+            }
+            warnings.extend(issues);
+            files.insert(name, digest);
+        }
+    }
+    if !writes.is_empty() {
+        flush(&mut writes)?;
+    }
+    progress::check()
 }
 fn fingerprint(p: &Path) -> Result<String> {
     catalog::ordinary(p, p.is_dir())?;
@@ -147,17 +289,43 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
     let mut warnings = vec![];
     let mut steps = Vec::new();
     let mut files = Map::new();
-    let deep = req.mode != "quick";
-    walk(root, root, deep, &mut files, &mut warnings)?;
-    let detected = origin(root).or_else(|| {
-        known
-            .first()
-            .map(|r| (s(&r["job"], "repo"), !r["job"]["hub"].is_null()))
-    });
+    let deep = req.mode == "deep" || (req.mode == "custom" && (req.hashes || req.archives));
+    inspect(
+        root,
+        root,
+        deep,
+        &mut files,
+        &mut warnings,
+        if deep && !req.force { Some(db) } else { None },
+        req.mode == "deep" || req.archives,
+    )?;
+    progress::phase("compare")?;
+    if deep {
+        let legacy = root.join("Manifest.json");
+        if legacy.is_file() && legacy.metadata()?.len() <= 8388608 {
+            catalog::ordinary(&legacy, false)?;
+            if let Ok(v) = serde_json::from_reader::<_, Value>(fs::File::open(&legacy)?) {
+                if let Some(old) = v["local_sha256"].as_object() {
+                    for (k, d) in old {
+                        if files.get(k).map(String::as_str) != d.as_str() {
+                            warnings.push(format!("Missing or changed: {k}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let detected = origin(root)
+        .or_else(|| crdb::identify(root).ok())
+        .or_else(|| {
+            known
+                .first()
+                .map(|r| (s(&r["job"], "repo"), !r["job"]["hub"].is_null()))
+        });
     let (repo, hf) = if !req.repo.trim().is_empty() {
         (req.repo.trim().to_owned(), req.hf)
     } else {
-        detected.unwrap_or((String::new(),req.hf))
+        detected.unwrap_or((String::new(), req.hf))
     };
     let repo = if hf {
         repo.trim_start_matches("https://huggingface.co/")
@@ -179,7 +347,12 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
         repository(repo)?
     };
     let mut seen = Map::new();
-    if !req.template.is_empty(){ensure!(req.template.contains("{tag}"),"Include the release tag in the name")}
+    if !req.template.is_empty() {
+        ensure!(
+            req.template.contains("{tag}"),
+            "Include the release tag in the name"
+        )
+    }
     let mut duplicates = vec![];
     if deep {
         for (name, d) in &files {
@@ -215,6 +388,21 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
         }
         for row in &known {
             if row["state"] == "done" {
+                let path = PathBuf::from(s(&row["result"], "path"));
+                if let Ok(rel) = path.strip_prefix(root) {
+                    if path.is_dir() && row["result"]["flat"] != true {
+                        if let Some(expected) = row["result"]["hashes"].as_object() {
+                            for (file, digest) in expected {
+                                let key = rel.join(file).to_string_lossy().into_owned();
+                                if files.get(&key).map(String::as_str) != digest.as_str() {
+                                    warnings.push(format!("Missing or changed: {key}"))
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
+                progress::check()?;
                 if let Err(e) = maintenance::verify_row(row) {
                     warnings.push(format!("{}: {e}", s(&row["job"], "name")))
                 }
@@ -227,7 +415,7 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
         } else {
             format!("https://github.com/{repo}")
         };
-        let mut docs = if hf {
+        let docs = if hf {
             vec![(
                 "HuggingFace-Repository.url",
                 format!("[InternetShortcut]\r\nURL={url}\r\n"),
@@ -246,27 +434,19 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
                     "SOURCE-CLONE.md",
                     format!("# {repo}\n\n`git clone {url}.git`\n"),
                 ),
-                (
-                    "README.md",
-                    format!("# [{repo}]({url})\n\n[Releases]({url}/releases)\n"),
-                ),
             ]
         };
-        if deep && !files.is_empty() {
-            docs.push((
-                "Manifest.json",
-                serde_json::to_string_pretty(
-                    &json!({"repository":repo,"source":url,"local_sha256":files}),
-                )?,
-            ));
-            docs.push((
-                "Checksums.sha256",
-                files
-                    .iter()
-                    .filter(|(n, _)| !n.contains(['\\', '/']))
-                    .map(|(n, d)| format!("{d}  {n}\r\n"))
-                    .collect(),
-            ));
+        if root.join("Project.crdb").try_exists()? {
+            if let Err(e) = crdb::validate(root, &repo) {
+                warnings.push(format!("Project.crdb: {e}"));
+            }
+        } else {
+            steps.push(Step {
+                from: String::new(),
+                to: "Project.crdb".into(),
+                body: String::new(),
+                stamp: String::new(),
+            });
         }
         for (name, body) in docs {
             let path = root.join(name);
@@ -345,7 +525,26 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
             if deep && warnings.iter().any(|x| x.contains(&name)) {
                 continue;
             }
-            if let Ok(stamp) = fingerprint(&p) {
+            let stamp = if !deep {
+                String::new()
+            } else if p.is_file() {
+                files.get(&name).cloned().unwrap_or_default()
+            } else {
+                let subset: Map = files
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        Path::new(k)
+                            .strip_prefix(&name)
+                            .ok()
+                            .map(|n| (n.to_string_lossy().into_owned(), v.clone()))
+                    })
+                    .collect();
+                if subset.is_empty() {
+                    continue;
+                }
+                hex_digest(Sha256::digest(serde_json::to_vec(&subset)?))
+            };
+            {
                 steps.push(Step {
                     from: name,
                     to: format!("Releases\\{label}"),
@@ -391,45 +590,7 @@ fn mutate(db: &Connection, root: &Path, steps: &[Step]) -> Result<String> {
             )
         }
     }
-    let mut prepared = steps.to_vec();
-    // Generate the manifest against selected destinations, even after a partial selection.
-    if let Some(manifest) = prepared.iter_mut().find(|s| s.to == "Manifest.json") {
-        let mut value: Value = serde_json::from_str(&manifest.body)?;
-        if let Some(entries) = value["local_sha256"].as_object_mut() {
-            let old = std::mem::take(entries);
-            for (name, digest) in old {
-                let mut new = PathBuf::from(&name);
-                for item in steps.iter().filter(|s| !s.from.is_empty()) {
-                    if let Ok(rest) = Path::new(&name).strip_prefix(&item.from) {
-                        new = if rest.as_os_str().is_empty() {
-                            PathBuf::from(&item.to)
-                        } else {
-                            Path::new(&item.to).join(rest)
-                        };
-                        break;
-                    }
-                }
-                entries.insert(new.to_string_lossy().into_owned(), digest);
-            }
-        }
-        manifest.body = serde_json::to_string_pretty(&value)?;
-        manifest.stamp = hex_digest(Sha256::digest(manifest.body.as_bytes()));
-    }
-    if let Some(sum) = prepared.iter_mut().find(|s| s.to == "Checksums.sha256") {
-        sum.body = sum
-            .body
-            .lines()
-            .filter(|line| {
-                !steps.iter().any(|step| {
-                    !step.from.is_empty()
-                        && line.split_once("  ").is_some_and(|(_, f)| f == step.from)
-                })
-            })
-            .map(|line| format!("{line}\r\n"))
-            .collect();
-        sum.stamp = hex_digest(Sha256::digest(sum.body.as_bytes()));
-    }
-    let steps = &prepared[..];
+    progress::phase("commit")?;
     let id = uuid::Uuid::new_v4().to_string();
     journal(db, &id, root, &[], "pending")?;
     for (i, op) in steps.iter().enumerate() {
@@ -515,6 +676,7 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
       let list=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"root":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?})))?.collect::<Result<Vec<_>,_>>()?;
       return Ok(json!(list))
     }
+    let _session=progress::Session::start(&action,input["workers"].as_u64().unwrap_or(1) as usize,input["eco"]==true)?;
     let req:Request=serde_json::from_value(input.clone())?;
     let root=Path::new(&req.root);
     layout::safe_root(root)?;
@@ -522,6 +684,18 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
     {
         organize::check_no_pending_jobs(&db,root)?;
         ensure!(!tracked(&db,root)?.iter().any(|r|r["state"]=="active"),"Active project");
+    }
+    if action=="events"{return crdb::history(root)}
+    if action=="rebuild" {
+        let preview=plan(&db,&req)?;
+        ensure!(preview["key"]==input["key"],"Preview changed");
+        let repo=s(&preview,"repo");
+        ensure!(!repo.is_empty(),"Identify the repository first");
+        let mut files=Map::new();
+        let mut warnings=vec![];
+        inspect(root,root,true,&mut files,&mut warnings,Some(&db),false)?;
+        progress::phase("commit")?;
+        return crdb::recover(root,&repo,&json!(files));
     }
     if action=="link"{
         ensure!(!req.hf,"Use the Hugging Face link tool");
@@ -541,18 +715,33 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
         save(&app,&id,&row)?;
         return Ok(json!(true))
     }
+    if action=="undo"{progress::phase("commit")?;}
     if action=="undo" && input["state"]=="organized"{
        layout::restore(&mut db,root,&s(&input,"id"),|id|removal::Guard::acquire(&app,id))?;
        return Ok(json!(true))
     }
-    if action=="undo"{undo(&db,&s(&input,"id"),root)?;return Ok(json!(true))}
+    if action=="undo"{undo(&db,&s(&input,"id"),root)?;
+    if root.join("Project.crdb").exists(){crdb::project(root,"","","undo",&json!({"id":input["id"]}),&Value::Null)?;}
+    return Ok(json!(true))}
     let mut report=plan(&db,&req)?;
     let steps:Vec<Step>=serde_json::from_value(report.as_object_mut().unwrap().remove("internal").unwrap())?;
-    if action=="scan"{return Ok(report)}
+    if action=="scan"{progress::check()?;return Ok(report)}
     ensure!(action=="apply" && report["key"]==input["key"],"Preview has changed. Scan again");
     let choices:Vec<usize>=serde_json::from_value(input["choices"].clone())?;
-    let selected:Vec<_>=steps.into_iter().enumerate().filter(|(i,_)|choices.contains(i)).map(|(_,s)|s).collect();
-    Ok(json!(mutate(&db,root,&selected)?))
+    let mut selected:Vec<_>=steps.into_iter().enumerate().filter(|(i,_)|choices.contains(i)).map(|(_,s)|s).collect();
+    for step in &mut selected{if !step.from.is_empty() && step.stamp.is_empty(){step.stamp=fingerprint(&root.join(&step.from))?;}}
+    progress::check()?;
+    let create=selected.iter().any(|op|op.to=="Project.crdb");
+    selected.retain(|op|op.to!="Project.crdb");
+    let actions=selected.iter().map(|op|json!({"from":op.from,"to":op.to})).collect::<Vec<_>>();
+    let repo=s(&report,"repo");
+    if root.join("Project.crdb").exists(){crdb::validate(root,&repo)?;}
+    if create {progress::phase("commit")?;crdb::project(root,&repo,"","registered",&json!({}),&Value::Null)?;}
+    let id=if selected.is_empty()&&create{String::new()}else{mutate(&db,root,&selected)?};
+    if root.join("Project.crdb").exists(){
+       crdb::project(root,&repo,"","repair",&json!({"id":id,"mode":req.mode,"actions":actions}),&Value::Null)?;
+    }
+    Ok(json!(id))
  }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }
 #[test]
@@ -570,11 +759,15 @@ fn manual_preview_repair_protection_undo() -> Result<()> {
         mode: "deep".into(),
         hf: false,
         template: String::new(),
+        force: false,
+        hashes: false,
+        archives: false,
     };
     let report = plan(&db, &req)?;
     assert_eq!(report["duplicates"].as_array().unwrap().len(), 1);
     assert!(!root.join("Releases").exists());
-    let steps: Vec<Step> = serde_json::from_value(report["internal"].clone())?;
+    let mut steps: Vec<Step> = serde_json::from_value(report["internal"].clone())?;
+    steps.retain(|op| op.to != "Project.crdb");
     let id = mutate(&db, &root, &steps)?;
     let p = root.join("Releases/Demo v1.2/a.txt");
     assert_eq!(fs::read(&p)?, b"sample");

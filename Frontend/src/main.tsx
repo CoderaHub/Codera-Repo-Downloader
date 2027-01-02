@@ -1172,6 +1172,8 @@ function App() {
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
   const [repairRoot,setRepairRoot]=useState("");
+  const [keepRepair,keep]=useState(false);
+  useEffect(()=>{if(tab===17)keep(true)},[tab]);
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
   const [alphabetic, sortSidebar] = useState(localStorage.sidebarOrder === "alpha");
   const activity=l("Activity","النشاط","Активность");
@@ -2814,55 +2816,6 @@ function App() {
                 .map(report)}
             </>
           )}
-          {(tab === 2 || tab === 3 || tab === 17) && (
-            <Catalog key={tab} repairRoot={tab===17?repairRoot:undefined} repairProject={root=>{setRepairRoot(root);navigate(17)}} mode={tab === 2 ? "library" : "history"}
-              account={account}
-              onQueueSync={(spec) => {
-                const id = uid();
-                const job: Job = {
-                  ...c,
-                  id,
-                  batch: id,
-                  repo: `hf/${spec.kind}/${spec.repo}`,
-                  home: `https://huggingface.co/${spec.kind === "models" ? "" : spec.kind + "/"}${spec.repo}`,
-                  name: spec.repo,
-                  branch: spec.branch,
-                  engine: "none",
-                  ar,
-                  hub: {
-                    repo: spec.repo,
-                    kind: spec.kind,
-                    revision: spec.revision,
-                    account,
-                    cli: false,
-                    folder: "",
-                    import: false,
-                    layoutMode: "project",
-                    directTarget: true,
-                    selectionMode: spec.selectionMode,
-                    resolvedRoot: spec.root,
-                  },
-                  r: {
-                    tag: spec.revision,
-                    date: new Date().toISOString(),
-                    pre: false,
-                    latest: true,
-                    body: "",
-                    files: spec.files.map((f) => ({
-                      name: f.name,
-                      size: f.size,
-                      digest: f.digest,
-                      url: "",
-                      source: false,
-                      selected: true,
-                    })),
-                  },
-                };
-                queueHub(job);
-              }}
-              onHub={updateHub} rows={rows.filter(r=>matches(r.job))} queue={queue} renderRow={report}
-              l={l} note={note} refresh={() => hist.refetch()} />
-          )}
           {(tab === 10 || tab === 11) && (
             <React.Suspense fallback={<p role="status">{l("Loading…", "جارٍ الفتح…", "Загрузка…")}</p>}>
               {tab === 10 ? <Statistics rows={historyRows.filter(r=>matches(r.job))} /> : <Guide navigate={navigate} labels={nav} />}
@@ -3009,6 +2962,57 @@ function App() {
             </section>
           )}
         </motion.div>
+          {[...(tab===2||tab===3?[tab]:[]),...(keepRepair||tab===17?[17]:[])].map(page=>(
+            <div key={page} hidden={page!==tab} style={{display:page===tab?"contents":"none"}}>
+            <Catalog repairRoot={page===17?repairRoot:undefined} repairProject={root=>{setRepairRoot(root);navigate(17)}} mode={tab === 2 ? "library" : "history"}
+              account={account}
+              onQueueSync={(spec) => {
+                const id = uid();
+                const job: Job = {
+                  ...c,
+                  id,
+                  batch: id,
+                  repo: `hf/${spec.kind}/${spec.repo}`,
+                  home: `https://huggingface.co/${spec.kind === "models" ? "" : spec.kind + "/"}${spec.repo}`,
+                  name: spec.repo,
+                  branch: spec.branch,
+                  engine: "none",
+                  ar,
+                  hub: {
+                    repo: spec.repo,
+                    kind: spec.kind,
+                    revision: spec.revision,
+                    account,
+                    cli: false,
+                    folder: "",
+                    import: false,
+                    layoutMode: "project",
+                    directTarget: true,
+                    selectionMode: spec.selectionMode,
+                    resolvedRoot: spec.root,
+                  },
+                  r: {
+                    tag: spec.revision,
+                    date: new Date().toISOString(),
+                    pre: false,
+                    latest: true,
+                    body: "",
+                    files: spec.files.map((f) => ({
+                      name: f.name,
+                      size: f.size,
+                      digest: f.digest,
+                      url: "",
+                      source: false,
+                      selected: true,
+                    })),
+                  },
+                };
+                queueHub(job);
+              }}
+              onHub={updateHub} rows={rows.filter(r=>matches(r.job))} queue={queue} renderRow={report}
+              l={l} note={note} refresh={() => hist.refetch()} />
+            </div>))}
+
         <div hidden={tab !== 6}>
           <Repository dir={c.dir} />
         </div>
