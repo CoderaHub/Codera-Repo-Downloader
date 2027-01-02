@@ -18,7 +18,7 @@ import {
 } from "./navigation";
 import { TransferView, type TransferItem } from "./TransferView";
 import { ProjectTabs } from "./ProjectTabs";
-import { Files, PencilLine, Eye, CircleQuestionMark, LogOut, Info, SunMoon } from "lucide-react";
+import { FolderCog, Files, PencilLine, Eye, CircleQuestionMark, LogOut, Info, SunMoon } from "lucide-react";
 import { useContextMenu, editActions, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
 import { Hub, HubAccounts, migrate, isHub, type HubSpec } from "./Hub";
@@ -183,6 +183,7 @@ const defaults = {
   aliases: {} as Record<string, string>,
   speed: 0,
   parallel: 3,
+  bandwidth: 0,
   lanes: 4,
   docs: true,
   links: true,
@@ -587,7 +588,7 @@ function App() {
   const patch = (v: Partial<Config>) => {
     if (v.lanes !== undefined) v.lanes = Math.min(6, Math.max(1, v.lanes));
     if (v.parallel !== undefined)
-      v.parallel = Math.min(6, Math.max(1, v.parallel));
+      v.parallel = Math.min(24, Math.max(0, Math.trunc(v.parallel)));
     set((s) => ({ cfg: { ...s.cfg, ...v } }));
     if (plan?.latestOnly && v.profile !== undefined && v.profile >= 2) {
       show(undefined);
@@ -608,6 +609,7 @@ function App() {
             "flat",
             "engine",
             "speed",
+            "bandwidth",
             "docs",
             "links",
             "parallel",
@@ -640,6 +642,7 @@ function App() {
     [visibleRows, showMore] = useState(25),
     [finalizing, pack] = useState<Record<string, boolean>>({}),
     [target, choose] = useState<{ job: Job; path: string; group?: Job[] } | null>(null);
+  const optionsDialog=useRef<HTMLDialogElement>(null);
   const info = useRef<HTMLDialogElement>(null),
     removal = useRef<HTMLDialogElement>(null);
   const [paths, setWorkspace] = useState<Record<string, string>>({});
@@ -712,6 +715,9 @@ function App() {
   const lang = i.language;
   const bytes = (n: number) => formatBytes(n, lang);
   useEffect(() => {
+    void invoke("set_bandwidth",{kib:c.bandwidth||0}).catch(e=>note(String(e)));
+  },[c.bandwidth]);
+  useEffect(()=>{
     void invoke("metadata_budget",{mib:c.cacheMiB || 16}).catch(e=>console.warn(String(e)));
   },[c.cacheMiB]);
   useEffect(() => {
@@ -1030,7 +1036,7 @@ function App() {
   }, [i.language]);
   useEffect(() => {
     if (!c.dir) desktopDir().then((dir) => patch({ dir }));
-    const un = listen<Sample>("progress", ({ payload: p }) => {
+    const updateSample = (p:Sample) => {
       const key = p.id + ":" + p.file, at = performance.now(), prev = samples.get(key);
       const updated = updateRateSample(prev, p, at);
       dirtyJobs.add(p.id);
@@ -1042,7 +1048,9 @@ function App() {
         wait: p.wait || 0,
       });
       scheduleProgressTick();
-    });
+    };
+    const un=listen<Sample>("progress",e=>updateSample(e.payload));
+    const batch=listen<Sample[]>("progress-batch",e=>e.payload.forEach(updateSample));
     const work = listen<{ id: string; folder: string }>("workspace", (e) =>
       setWorkspace((old) => ({ ...old, [e.payload.id]: e.payload.folder })),
     );
@@ -1053,6 +1061,7 @@ function App() {
       work.then((f) => f());
       phase.then((f) => f());
       un.then((f) => f());
+      batch.then((f)=>f());
       if (progressTimer) {
         clearTimeout(progressTimer);
         progressTimer = 0;
@@ -1140,6 +1149,7 @@ function App() {
     l("Reports","التقارير","Отчёты"),
     l("Navigation","التنقل","Навигация"),
     l("Hugging Face Watchlist", "متابعة Hugging Face", "Наблюдение Hugging Face"),
+    l("Project Repair","إصلاح المشاريع","Восстановление проектов"),
   ];
   const toggleSidebarLabel = l("Toggle Sidebar", "طي أو توسيع الشريط", "Свернуть или развернуть панель");
   const icons = [
@@ -1155,9 +1165,10 @@ function App() {
     Terminal,
     ChartNoAxesCombined,
     BookOpen,
-    Globe, Terminal, ChartNoAxesCombined, Menu, Bell,
+    Globe, Terminal, ChartNoAxesCombined, Menu, Bell, FolderCog,
   ];
   // Tab visibility never mutates the scheduler or persisted download jobs.
+  const [repairRoot,setRepairRoot]=useState("");
   const [hiddenTabs, hideTabs] = useState<string[]>([]);
   const [alphabetic, sortSidebar] = useState(localStorage.sidebarOrder === "alpha");
   const activity=l("Activity","النشاط","Активность");
@@ -2012,6 +2023,17 @@ function App() {
       onContextMenu={context.open}
     >
       {context.render(actions, heading, note)}
+      <dialog className="download-options" ref={optionsDialog} aria-labelledby="download-settings">
+        <h2 id="download-settings">{l("Download Settings","إعدادات التحميل","Настройки загрузки")}</h2>
+        <label>{l("Files per project · new jobs","الملفات لكل مشروع للمهام الجديدة","Файлов на проект · новые задачи")}
+          <select value={c.parallel} onChange={e=>patch({parallel:+e.target.value})}>{Array.from({length:24},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}<option value={0}>{l("All · up to 24 active","الكل · حتى 24 ملفًا نشطًا","Все · до 24 одновременно")}</option></select>
+        </label>
+        <label>{l("Parallel projects","مشاريع بالتوازي","Проектов параллельно")}<select value={limit} onChange={e=>set({limit:+e.target.value})}>{[1,2,3,4,6,10,99999].map(n=><option key={n} value={n}>{n===99999?l("All","الكل","Все"):n}</option>)}</select></label>
+        <label>{l("Shared speed limit (KiB/s) · 0 automatic","حد السرعة المشترك (KiB/s) · صفر تلقائي","Общий лимит (КиБ/с) · 0 авто")}<input type="number" min={0} max={10000000} value={c.bandwidth} onChange={e=>patch({bandwidth:Math.min(10000000,Math.max(0,Math.trunc(+e.target.value)))})}/></label>
+        <label>{l("Range connections · new jobs","اتصالات التجزئة للمهام الجديدة","Соединения для частей")}<select value={c.lanes} onChange={e=>patch({lanes:+e.target.value})}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
+        <p>{l("Set a shared limit for fair bandwidth sharing. External CLI tools are excluded.","اضبط الحد المشترك لتوزيع السرعة بالتناوب بين المشاريع. يستثنى التحميل بأداة خارجية.","Задайте общий лимит для равномерного распределения. Внешние утилиты исключены.")}</p>
+        <button className="primary" onClick={()=>optionsDialog.current?.close()}>{l("Done","تم","Готово")}</button>
+      </dialog>
       <dialog ref={info} className="about">
         <img loading="lazy" decoding="async" src="/archivist.png" width="112" alt="" />
         <h2>Codera Repo Downloader</h2>
@@ -2212,6 +2234,7 @@ function App() {
           ) : (
             <header>
               <h1>{nav[tab]}</h1>
+              {[0,1,12].includes(tab)&&<button title={l("Download Settings","إعدادات التحميل","Настройки загрузки")} onClick={()=>optionsDialog.current?.showModal()}><Settings size={19}/>{l("Download Settings","إعدادات التحميل","Настройки загрузки")}</button>}
               <span className="grow" />
               <span className="state">
                 <i />
@@ -2639,7 +2662,7 @@ function App() {
                   <option value={1}>
                     {l("Sequential", "بالتتابع", "По очереди")}
                   </option>
-                  {[2, 3, 4, 6, 99999].map((n) => (
+                  {[2, 3, 4, 6, 10, 99999].map((n) => (
                     <option key={n} value={n}>
                       {l("Parallel", "بالتوازي", "Параллельно")} ·{" "}
                       {n === 99999 ? t("الكل", "All") : n}
@@ -2796,8 +2819,8 @@ function App() {
                 .map(report)}
             </>
           )}
-          {(tab === 2 || tab === 3) && (
-            <Catalog key={tab} mode={tab === 2 ? "library" : "history"}
+          {(tab === 2 || tab === 3 || tab === 17) && (
+            <Catalog key={tab} repairRoot={tab===17?repairRoot:undefined} repairProject={root=>{setRepairRoot(root);navigate(17)}} mode={tab === 2 ? "library" : "history"}
               account={account}
               onQueueSync={(spec) => {
                 const id = uid();
@@ -2947,9 +2970,9 @@ function App() {
                 {field(
                   "lanes",
                   l(
-                    "Connections per release · 1–6",
-                    "اتصالات الإصدار · من 1 إلى 6",
-                    "Соединений на релиз · 1–6",
+                    "Range connections budget · 1–6",
+                    "ميزانية اتصالات التجزئة · من 1 إلى 6",
+                    "Соединения для частей · 1–6",
                   ),
                   "number",
                 )}
@@ -2963,7 +2986,7 @@ function App() {
                 )}
                 {field(
                   "parallel",
-                  t("تنزيلات متزامنة · 1 إلى 6", "Concurrency · 1 to 6"),
+                  t("ملفات متزامنة · 1–24 أو صفر للكل", "Files · 1–24 or 0 for all"),
                   "number",
                 )}
                 {field(

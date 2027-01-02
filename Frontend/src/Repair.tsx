@@ -1,0 +1,115 @@
+import React,{useState,useEffect} from "react";
+import {invoke} from "@tauri-apps/api/core";
+import {open} from "@tauri-apps/plugin-dialog";
+import {FolderOpen,ScanSearch,FolderCog,Undo2} from "lucide-react";
+import {Smart} from "./Smart";
+import {RepoSync} from "./RepoSync";
+import {OrganizeModal} from "./OrganizeModal";
+
+type L=(en:string,ar:string,ru:string)=>string;
+type Input={root:string;repo:string;hf:boolean;mode:string;template:string};
+type Result=Input & {kind:string;count:number;key:string;steps:{from:string;to:string}[];warnings:string[];duplicates:string[];choices:number[];input:Input};
+type RecordItem={root:string;id:string;state:string};
+type Props={root:string;l:L;busy:boolean;account:string;refresh:()=>Promise<unknown>;onQueueFiles:React.ComponentProps<typeof RepoSync>["onQueueFiles"]};
+const call=<T,>(action:string,input:unknown)=>invoke<T>("repair",{action,input});
+export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
+ const [roots,select]=useState(root?[root]:[]);
+ const [typed,enter]=useState("");
+ const [mode,choose]=useState("quick"),[repo,setRepo]=useState(""),[hf,setHF]=useState(false);
+ const [template,name]=useState(()=>localStorage.repairTemplate||"");
+ const [reports,show]=useState<Result[]>([]),[records,history]=useState<RecordItem[]>([]);
+ const [working,wait]=useState(false),[message,note]=useState("");
+ const [modal,setModal]=useState<{p:Result;action:"smart"|"flatten"|"link"|"update"|"repair"}>();
+ const lang=document.documentElement.lang||"en";
+ const locked=working||busy;
+ const close=()=>setModal(undefined);
+ const sync=()=>call<RecordItem[]>("history",{}).then(history);
+ useEffect(()=>{void sync().catch(e=>note(String(e)))},[]);
+ const run=async(fn:()=>Promise<void>)=>{
+    wait(true);note("");
+    try{await fn()}catch(e){note(String(e))}
+    finally{wait(false);await sync().catch(e=>note(String(e)))}
+ };
+ const clear=()=>{show([]);note("")};
+ const scan=()=>run(async()=>{
+    clear();const result:Result[]=[];
+    for(const root of roots){
+      const input={root,mode,repo:roots.length===1?repo:"",hf,template};
+      const p=await call<Result>("scan",input);
+      result.push({...p,input,choices:p.steps.flatMap((s,i)=>mode==="custom"||s.from?[]:[i])});
+      show([...result]);
+    }
+ });
+ const apply=()=>run(async()=>{
+   const selected=reports.filter(p=>p.choices.length);
+   const preview=selected.flatMap(p=>[p.root,...p.choices.map(i=>p.steps[i].to)]);
+   if(!window.confirm(l("Apply selected changes?","تنفيذ التعديلات المحددة؟","Применить изменения?")+"\n"+preview.join("\n")))return;
+   for(const p of selected){
+      await call("apply",{...p.input,key:p.key,choices:p.choices});
+      show(old=>old.filter(r=>r.root!==p.root));
+   }
+   await refresh();note(l("Repair complete. Scan again to verify.","تم الإصلاح. أعد الفحص للتحقق.","Готово. Повторите проверку."));
+ });
+ const count=reports.reduce((n,p)=>n+p.choices.length,0);
+ const tracked=(p:Result)=>run(async()=>{
+   const names=await invoke<string[]>("organize_releases",{root:p.root,expected:null});
+   if(!names.length){note(l("No registered releases to move","لا توجد إصدارات مسجلة للنقل","Нет релизов для переноса"));return}
+   if(window.confirm(l("Move verified releases into Releases?","نقل الإصدارات المسجلة بعد التحقق إلى Releases؟","Перенести проверенные релизы?")+"\n"+names.join("\n"))){
+     await invoke("organize_releases",{root:p.root,expected:names});clear();await refresh();
+   }
+ });
+ const done=()=>{close();clear();void refresh()};
+ const m=modal?.p;
+ return <div className="repair">
+ <section>
+ <h3><FolderCog/>{l("1. Select projects","١. اختيار المشاريع","1. Выбор проектов")}</h3>
+ <div className="line"><button onClick={()=>run(async()=>{
+   const paths=await open({directory:true,multiple:true});
+   if(paths){select(Array.isArray(paths)?paths:[paths]);clear();setRepo("");setHF(false)}
+ })} disabled={working}><FolderOpen/>{l("Choose folders","اختيار المجلدات","Выбрать папки")}</button>
+ {roots.map(p=><bdi key={p} style={{overflowWrap:"anywhere"}}>{p}</bdi>)}</div>
+ <fieldset disabled={working}>
+ <div className="line"><input dir="ltr" placeholder={l("Or paste a project folder path","أو الصق مسار مجلد المشروع","Или вставьте путь к проекту")} value={typed} onChange={e=>enter(e.target.value)}/>
+ <button disabled={!typed.trim()} onClick={()=>{const path=typed.trim().replace(/^"|"$/g,"");if(!roots.includes(path)){select([...roots,path]);setRepo("");clear()}enter("")}}>{l("Add Folder","إضافة مجلد","Добавить папку")}</button>
+ {roots.length>0&&<button onClick={()=>{select([]);setRepo("");clear()}}>{l("Clear Selection","إلغاء التحديد","Сбросить")}</button>}</div>
+ {roots.length===1&&<div className="line"><select aria-label={l("Source","المصدر","Источник")} value={hf?1:0} onChange={e=>{setHF(e.target.value==="1");clear()}}><option value="0">GitHub</option><option value="1">Hugging Face</option></select>
+ <input className="grow" dir="ltr" value={repo} placeholder={l("Auto-detect or enter owner/repository","كشف تلقائي أو أدخل owner/repository","Авто или owner/repository")} onChange={e=>{setRepo(e.target.value);clear()}}/></div>}
+ <label>{l("Release name template · blank keeps original names","قالب تسمية الإصدارات · اتركه فارغًا للحفاظ على الأسماء","Шаблон названия · пусто для исходных имён")}
+ <input dir="ltr" placeholder="{project} {tag}" value={template} onChange={e=>{name(e.target.value);localStorage.repairTemplate=e.target.value;clear()}}/></label>
+ <div className="line">{["quick","deep","custom"].map((v,i)=><button key={v} className={mode===v?"primary":""} onClick={()=>{choose(v);clear()}}>{[l("Quick Repair","إصلاح سريع","Быстрое"),l("Deep Repair","إصلاح عميق","Глубокое"),l("Custom Repair","إصلاح مخصص","Выборочное")][i]}</button>)}</div>
+ <p>{l("Quick checks structure. Deep adds hashes, archives and duplicates. Custom starts with nothing selected. Manual moves always require selection.","السريع للبنية، والعميق للبصمات والأرشيفات والتكرار، والمخصص يبدأ دون تحديد. نقل الملفات اليدوية يتطلب اختيارها صراحةً.","Быстрое проверяет структуру. Глубокое проверяет хеши, архивы и копии. Выборочное без отметок.")}</p>
+ <button className="primary" disabled={!roots.length||busy} onClick={scan}><ScanSearch/>{l("2. Analyze","٢. تحليل","2. Анализ")}</button>
+ </fieldset>
+ {busy&&<p>{l("Finish the queue before applying repairs.","أكمل الطابور قبل تنفيذ الإصلاح.","Дождитесь завершения очереди.")}</p>}
+ <p role="status">{working?l("Working…","جارٍ التنفيذ…","Обработка…"):message}</p>
+ </section>
+ {reports.map(p=><section key={p.root} style={{overflowWrap:"anywhere"}}>
+ <h3>{l("3. Preview","٣. المعاينة","3. Просмотр")} · {p.hf?"Hugging Face":p.repo?"GitHub":"?"} · {p.repo||l("Specify a source","حدّد المصدر","Укажите источник")}</h3>
+ <bdi>{p.root}</bdi>
+ <p>{l("Files","الملفات","Файлы")} {p.count} · {l("Review","للمراجعة","Проверка")} {p.warnings.length} · {l("Duplicates","التكرار","Копии")} {p.duplicates.length}</p>
+ {[...p.warnings,...p.duplicates].slice(0,100).map((w,i)=><p key={i}><bdi>{w}</bdi></p>)}
+ {p.steps.map((s,i)=><div key={i} className="line"><label><input type="checkbox" disabled={locked} checked={p.choices.includes(i)} onChange={()=>show(old=>old.map(x=>x!==p?x:{...x,choices:x.choices.includes(i)?x.choices.filter(k=>k!==i):[...x.choices,i]}))}/><bdi>{s.from||l("Create","إنشاء","Создать")} → {s.to}</bdi></label></div>)}
+ <fieldset disabled={locked}><div className="line">
+ {p.hf?<><button onClick={()=>setModal({p,action:"flatten"})}>{l("Flatten wrappers","تنظيم التداخل","Убрать обёртки")}</button>
+ {(["link","update","repair"] as const).map((action,i)=><button key={action} onClick={()=>setModal({p,action})}>{[l("Link","ربط","Связать"),l("Update","تحديث","Обновить"),l("Missing files","الملفات الناقصة","Недостающие файлы")][i]}</button>)}</>:<>
+ <button disabled={!p.repo} onClick={()=>run(async()=>{
+   if(!window.confirm(l("Register a read-only inventory of this folder?","تسجيل جرد لهذا المجلد دون منح صلاحية حذف ملفاته؟","Сохранить инвентаризацию только для чтения?")+"\n"+p.root))return;
+   await call("link",{...p.input,repo:p.repo,hf:false});await refresh();clear();note(l("Linked to library","تم الربط بالمكتبة","Добавлено в библиотеку"))
+ })}>{l("Link Manual Project","ربط مشروع يدوي","Связать проект")}</button>
+ <button onClick={()=>tracked(p)}>{l("Organize registered releases","تنظيم الإصدارات المسجلة","Перенос релизов")}</button>
+ <button onClick={()=>setModal({p,action:"smart"})}>{l("Smart Update · missing files","تحديث ذكي · الملفات الناقصة","Обновить · недостающие файлы")}</button>
+ <button onClick={()=>run(async()=>{const n=await invoke<number>("reindex",{root:p.root});await refresh();note(l("Imported","تم الاستيراد","Импортировано")+" · "+n)})}>{l("Import manifests","استيراد بيانات المكتبة","Импорт записей")}</button></>}
+ </div></fieldset>
+ </section>)}
+ {reports.length>0&&<button className="primary" disabled={locked||!count} onClick={apply}>{l("4. Repair selected","٤. إصلاح المحدد","4. Исправить")} · {count}</button>}
+ <section><h3>{l("Repair History","سجل الإصلاح","История исправлений")}</h3>
+ {!records.length&&<p>{l("No repairs yet","لم تُنفّذ إصلاحات بعد","Нет записей")}</p>}
+ {records.map(r=><div className="line" key={r.id}><bdi>{r.root}</bdi><em>{r.state==="undone"?l("Undone","تم التراجع","Отменено"):r.state==="pending"?l("Interrupted","غير مكتمل","Прервано"):r.state==="organized"?l("Organized","تم التنظيم","Упорядочено"):l("Repaired","تم الإصلاح","Исправлено")}</em>{r.state!=="undone"&&<button disabled={locked} onClick={()=>run(async()=>{
+ if(window.confirm(l("Undo this repair? Generated files will be removed only if unchanged.","التراجع عن الإصلاح؟ ستُزال الملفات المولدة فقط إذا لم تتغير.","Отменить? Неизменённые созданные файлы будут удалены.")+"\n"+r.root)){
+ await call("undo",{...r,repo:"",hf:false,mode,template});clear();await refresh()}
+ })}><Undo2/>{l("Undo","تراجع","Отменить")}</button>}</div>)}</section>
+ {m&&modal?.action==="smart"&&<Smart target={{repo:m.repo,roots:[m.root],initial:m.root}} l={l} close={close} refresh={refresh}/>}
+ {m&&modal?.action==="flatten"&&<OrganizeModal initialRoot={m.root} lang={lang} l={l} onClose={close} onCompleted={done}/>}
+ {m&&modal&&modal.action!=="smart"&&modal.action!=="flatten"&&<RepoSync mode={modal.action} initialRoot={m.root} repo={m.repo} kind={m.kind==="datasets"||m.kind==="spaces"?m.kind:"models"} branch="main" account={account} l={l} lang={lang} onClose={close} onLinked={done} onQueueFiles={onQueueFiles}/>}
+ </div>
+}

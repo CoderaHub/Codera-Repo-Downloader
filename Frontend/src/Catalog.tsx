@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import type { Job, Row } from "./main";
 import "./Catalog.css";
+import {Repair} from "./Repair";
+import { FolderCog } from "lucide-react";
 import {Smart, type Target} from "./Smart";
 import { RepoSync } from "./RepoSync";
 import { OrganizeModal } from "./OrganizeModal";
@@ -22,6 +24,8 @@ type Entry = Row & {
   historyBatch?: number;
 };
 type Props = {
+  repairRoot?:string;
+  repairProject:(root:string)=>void;
   onHub:(job:Job)=>void;
   onQueueSync?: (spec: {
     root: string;
@@ -108,7 +112,11 @@ function exportHistory(rows: Entry[]) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 10000);
 }
 
-export function Catalog({ onHub, onQueueSync, account = "", mode, rows, queue, renderRow, l, note, refresh }: Props) {
+export function Catalog({repairRoot,repairProject,...props}:Props){
+  if(repairRoot!==undefined) return <Repair root={repairRoot} l={props.l} busy={!!props.queue.length} account={props.account||""} refresh={props.refresh} onQueueFiles={spec=>props.onQueueSync?.(spec)}/>;
+  return <BrowserCatalog {...props} repairProject={repairProject}/>;
+}
+function BrowserCatalog({repairProject, onHub, onQueueSync, account = "", mode, rows, queue, renderRow, l, note, refresh }: Props) {
   const library = mode === "library";
   const [smart,update]=useState<Target>();
   const [repoSyncModal, setRepoSyncModal] = useState<{
@@ -347,20 +355,7 @@ export function Catalog({ onHub, onQueueSync, account = "", mode, rows, queue, r
               <button className="catalog-back" onClick={() => navigate("")}>
                 <ArrowLeft className="catalog-arrow" size={16} />{projectsLabel}
               </button>
-              {!isHubProj && activeRoot && <button disabled={busy || queue.length>0} onClick={async()=>{
-                setBusy(true);
-                try {
-                  const root=activeRoot;
-                  const names=await invoke<string[]>("organize_releases",{root,expected:null});
-                  if(!names.length){note(l("No eligible releases","لا توجد إصدارات مؤهلة للنقل","Нет релизов для переноса"));return}
-                  const title=l("Move verified releases to Releases?","نقل الإصدارات بعد التحقق إلى Releases؟","Переместить проверенные релизы в Releases?");
-                  if(window.confirm(title+" ("+names.length+")\n"+root+"\\Releases\n\n"+names.slice(0,12).join("\n")+(names.length>12?"\n…":""))){
-                    await invoke("organize_releases",{root,expected:names});
-                    await refresh();
-                    note(l("Moved","تم النقل","Перенесено")+" · "+names.length);
-                  }
-                } catch(e){note(String(e))} finally{setBusy(false)}
-              }}><FolderSync size={16}/>{l("Organize Releases","تنظيم الإصدارات","Упорядочить релизы")}</button>}
+              {activeRoot && <button onClick={()=>repairProject(activeRoot)}><FolderCog size={16}/>{l("Project Repair","إصلاح المشاريع","Восстановление проектов")}</button>}
               <ProjectBadge identity={current.identity} l={l} />
               <em dir="ltr">{formatBytes(current.total, lang)}</em>
             </div>

@@ -21,7 +21,7 @@ export function Performance({l,c,patch,limit,changeLimit}:{
     <p>{l("Adjust any value to customize. Queue limits apply immediately.","عدّل القيم للتخصيص. حد المشاريع يطبّق فورًا.","Измените параметры вручную. Лимит очереди действует сразу.")}</p>
     <div className="line">
       <label>{l("Active projects","المشاريع النشطة","Активные проекты")}
-        <select value={limit} onChange={e=>changeLimit(+e.target.value)}>{[1,2,3,4,6,99999].map(n=><option key={n} value={n}>{n===99999?l("All","الكل","Все"):n}</option>)}</select>
+        <select value={limit} onChange={e=>changeLimit(+e.target.value)}>{[1,2,3,4,6,10,99999].map(n=><option key={n} value={n}>{n===99999?l("All","الكل","Все"):n}</option>)}</select>
       </label>
       <label>{l("GitHub cache (MiB)","ذاكرة GitHub (MiB)","Кэш GitHub (MiB)")}
         <select value={c.cacheMiB} onChange={e=>patch({cacheMiB:+e.target.value})}>{[4,8,16,32,64].map(n=><option key={n}>{n}</option>)}</select>

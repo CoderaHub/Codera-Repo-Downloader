@@ -986,3 +986,14 @@ main>[hidden]{display:none}
 .app-menu button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 .menu-actions { margin: 4px 0 6px; margin-inline-start: 18px; padding-inline-start: 6px; border-inline-start: 1px solid var(--line); }
 .menu-actions small { display: block; padding: 8px; }
+
+.app dialog.download-options { width:min(560px,92vw);max-height:88vh;overflow:auto }
+.download-options label { display:grid;gap:6px;margin-block:16px }
+.download-options p,.repair p { line-height:1.65;color:var(--muted) }
+.repair fieldset { min-width:0;border:0;padding:0;display:grid;gap:16px }
+.repair .line { flex-wrap:wrap;margin-block:10px }
+.repair .line bdi { overflow-wrap:anywhere;min-width:0 }
+.repair h3 { display:flex;align-items:center;gap:10px }
+.repair section { border-inline-start:3px solid var(--accent) }
+.repair [role=status]:empty {display:none}
+.repair [role=status] { padding:12px;border-radius:10px;background:var(--soft);color:var(--ink);overflow-wrap:anywhere }

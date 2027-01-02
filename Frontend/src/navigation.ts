@@ -1,6 +1,6 @@
-export const NAV_LAYOUT_VERSION = 4;
+export const NAV_LAYOUT_VERSION = 5;
 export const DEFAULT_NAV_ORDER: number[][] = [
-  [0, 1, 2, 3],
+  [0, 1, 2, 3, 17],
   [6, 7, 9],
   [12, 16],
   [4, 5],
@@ -145,7 +145,7 @@ export function loadNavLayout(raw: string | null | undefined): NavLayout {
     return {
       version: NAV_LAYOUT_VERSION,
       order: [
-        [...legacyGroups[0]],
+        [...legacyGroups[0],17],
         githubGroup,
         [12, 16],
         prefsGroup,
@@ -161,6 +161,7 @@ export function loadNavLayout(raw: string | null | undefined): NavLayout {
   if (Array.isArray(rawOrder) && rawOrder.length === DEFAULT_NAV_ORDER.length) {
     const order = DEFAULT_NAV_ORDER.map((expected, idx) => {
       if (sameMemberSet(rawOrder[idx], expected)) return [...rawOrder[idx]];
+      if (idx===0 && sameMemberSet(rawOrder[idx],[0,1,2,3])) return [...rawOrder[idx],17];
       if (idx === 2 && sameMemberSet(rawOrder[idx], [12])) return [12, 16];
       return [...expected];
     });

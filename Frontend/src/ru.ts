@@ -88,7 +88,7 @@ export const ru: Record<string, string> = {
   "Preset name": "Имя профиля",
   Save: "Сохранить",
   "Speed KB/s · 0 unlimited": "Скорость в КБ/с · 0 без ограничений",
-  "Concurrency · 1 to 6": "Параллельные загрузки · от 1 до 6",
+  "Files · 1–24 or 0 for all": "Файлы · 1–24 или 0 для всех",
   "Minutes while running · 0 off": "Интервал в минутах · 0 отключает",
   "Auto-download for new watches": "Автозагрузка для новых подписок",
   "Preferences save automatically. External archivers must be installed in Program Files.":
