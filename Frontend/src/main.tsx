@@ -633,7 +633,7 @@ function App() {
     [msg, note] = useState(""),
     [active, running] = useState<string[]>([]),
     [focus, selectBatch] = useState(""),
-    [fold, collapse] = useState(localStorage.fold === "1"),
+    [fold, collapse] = useState(() => localStorage.getItem("fold") !== "0"),
     [menu, openMenu] = useState(false),
     [expanded, expand] = useState(""),
     [label, title] = useState(""),
@@ -1175,6 +1175,8 @@ function App() {
   const activeNavKey=resolveActiveNavKey(tab,layout,subgroups);
   const restoreDefaultNav=()=>{
     arrange(defaultNavLayout());
+    localStorage.fold = "1";
+    collapse(true);
     sortSidebar(false);
     localStorage.sidebarOrder="default";
   };

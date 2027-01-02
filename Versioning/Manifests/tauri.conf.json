@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "Codera Repo Downloader v0.0.4",
+        "maximized": true,
         "width": 1220,
         "height": 830,
         "minWidth": 900,
