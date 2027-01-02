@@ -142,7 +142,7 @@ impl<R: Read> Read for Reader<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         check().map_err(|_| std::io::Error::other("Repair cancelled"))?;
         let n = self.0.read(buf)?;
-        if HERE.get() && self.1 && n > 0 && STATUS.lock().unwrap().eco {
+        if HERE.get() && self.1 && n > 0 && (STATUS.lock().unwrap().eco || pressure()) {
             std::thread::sleep(Duration::from_millis(1));
         }
         if HERE.get() && self.1 {
@@ -200,4 +200,34 @@ fn controls_and_bounds() -> Result<()> {
     repair_status("cancel".into());
     assert!(check().is_err());
     Ok(())
+}
+
+// Sample aggregate host load at most twice per second, independent of file count.
+#[cfg(windows)]
+fn pressure() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+    }
+    static SAMPLE: Mutex<Option<(Instant, u64, u64, bool)>> = Mutex::new(None);
+    let mut sample = SAMPLE.lock().unwrap();
+    if let Some((then, _, _, busy)) = *sample {
+        if then.elapsed() < Duration::from_millis(500) {
+            return busy;
+        }
+    }
+    let (mut idle, mut kernel, mut user) = (0, 0, 0);
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+        return false;
+    }
+    let total = kernel + user;
+    let busy = sample.is_some_and(|(_, last, prev, _)| {
+        idle.saturating_sub(prev) * 5 < total.saturating_sub(last)
+    });
+    *sample = Some((Instant::now(), total, idle, busy));
+    busy
+}
+#[cfg(not(windows))]
+fn pressure() -> bool {
+    false
 }

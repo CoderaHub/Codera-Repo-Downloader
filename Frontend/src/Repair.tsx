@@ -8,7 +8,7 @@ import {OrganizeModal} from "./OrganizeModal";
 
 type L=(en:string,ar:string,ru:string)=>string;
 type Input={root:string;repo:string;hf:boolean;mode:string;template:string};
-type Result=Input & {kind:string;count:number;key:string;steps:{from:string;to:string}[];warnings:string[];duplicates:string[];choices:number[];input:Input};
+type Result=Input & {kind:string;count:number;key:string;steps:{from:string;to:string;restore?:boolean}[];warnings:string[];duplicates:string[];choices:number[];input:Input};
 type RecordItem={root:string;id:string;state:string};
 type Props={root:string;l:L;busy:boolean;account:string;refresh:()=>Promise<unknown>;onQueueFiles:React.ComponentProps<typeof RepoSync>["onQueueFiles"]};
 const call=<T,>(action:string,input:unknown)=>invoke<T>("repair",{action,input});
@@ -68,15 +68,34 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
  };
  const clear=()=>{show([]);note("")};
  useEffect(()=>{if(root&&!working){select([root]);setRepo("");setHF(false);clear()}},[root]);
- const scan=()=>run(async()=>{
+ const resumeKey="codera.pendingScan.v1";
+ type ScanInput=Input & {hashes:boolean;archives:boolean;force:boolean;workers:number;eco:boolean};
+ const inspect=(inputs:ScanInput[])=>run(async()=>{
     clear();const result:Result[]=[];
-    for(const root of roots){
-      const input={root,mode,hashes,archives,force,workers,eco,repo:roots.length===1?repo:"",hf,template};
-      const p=await call<Result>("scan",input);
-      result.push({...p,input,choices:p.steps.flatMap((s,i)=>mode==="custom"||s.from?[]:[i])});
-      show([...result]);
-    }
+    localStorage.setItem(resumeKey,JSON.stringify(inputs));
+    try{
+      for(const input of inputs){
+        const p=await call<Result>("scan",input);
+        result.push({...p,input,choices:p.steps.flatMap((s,i)=>input.mode==="custom"||s.from?[]:[i])});
+        show([...result]);
+      }
+    }finally{localStorage.removeItem(resumeKey)}
  });
+ const scan=()=>inspect(roots.map(root=>({root,mode,hashes,archives,force,workers,eco,repo:roots.length===1?repo:"",hf,template})));
+ const resumed=React.useRef(false);
+ useEffect(()=>{
+    if(resumed.current||busy||working)return;
+    const stored=localStorage.getItem(resumeKey);
+    if(!stored)return;
+    resumed.current=true;
+    try{
+      const inputs:ScanInput[]=JSON.parse(stored);
+      if(!Array.isArray(inputs)||!inputs.length||inputs.some(x=>typeof x?.root!=="string"||!["quick","deep","custom"].includes(x.mode)))throw Error("Invalid scan");
+      const first=inputs[0];select(inputs.map(x=>x.root));choose(first.mode);setRepo(first.repo);setHF(first.hf);
+      name(first.template);W(first.workers);E(first.eco);F(first.force);H(first.hashes);A(first.archives);
+      void inspect(inputs);
+    }catch{localStorage.removeItem(resumeKey)}
+ },[busy,working]);
  const apply=()=>run(async()=>{
    const selected=reports.filter(p=>p.choices.length);
    const preview=selected.flatMap(p=>[p.root,...p.choices.map(i=>p.steps[i].to)]);
@@ -130,11 +149,11 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
  <bdi>{p.root}</bdi>
  <p>{l("Files","الملفات","Файлы")} {p.count} · {l("Review","للمراجعة","Проверка")} {p.warnings.length} · {l("Duplicates","التكرار","Копии")} {p.duplicates.length}</p>
  {[...p.warnings,...p.duplicates].slice(0,100).map((w,i)=><p key={i}><bdi>{w}</bdi></p>)}
- {p.steps.map((s,i)=><div key={i} className="line"><label><input type="checkbox" disabled={locked} checked={p.choices.includes(i)} onChange={()=>show(old=>old.map(x=>x!==p?x:{...x,choices:x.choices.includes(i)?x.choices.filter(k=>k!==i):[...x.choices,i]}))}/><bdi>{s.from||l("Create","إنشاء","Создать")} → {s.to}</bdi></label></div>)}
+ {p.steps.map((s,i)=><div key={i} className="line"><label><input type="checkbox" disabled={locked} checked={p.choices.includes(i)} onChange={()=>show(old=>old.map(x=>x!==p?x:{...x,choices:x.choices.includes(i)?x.choices.filter(k=>k!==i):[...x.choices,i]}))}/><bdi>{s.restore?l("Restore Backup","استعادة النسخة الاحتياطية","Восстановить копию"):s.from||l("Create","إنشاء","Создать")} → {s.to}</bdi></label></div>)}
  <fieldset disabled={locked}><div className="line">
  </div><ProjectHistory p={p} l={l}/>
  <button disabled={!p.repo} onClick={()=>run(async()=>{
- if(!window.confirm(l("Build a new inventory from local files? An existing database is retained. Prior history cannot be reconstructed from files alone.","إنشاء جرد من الملفات المحلية؟ ستبقى القاعدة الحالية محفوظة. الملفات وحدها لا تستعيد التاريخ السابق.","Создать индекс файлов? Существующая база сохранится. История не восстанавливается из файлов.")+"\n"+p.root))return;
+ if(!window.confirm(l("Build a new inventory from local files? A verified backup can restore a damaged database. The original is preserved.","إنشاء جرد من الملفات المحلية؟ يمكن استعادة قاعدة تالفة من نسخة تحققنا منها. سنحتفظ بالأصل.","Создать индекс файлов? Повреждённая база восстанавливается из проверенной копии. Оригинал сохраняется.")+"\n"+p.root))return;
  const path=await call<string>("rebuild",{...p.input,key:p.key});clear();note(path)
  })}>{l("Rebuild Database","إعادة بناء القاعدة","Пересоздать базу")}</button><div className="line">
  {p.hf?<><button onClick={()=>setModal({p,action:"flatten"})}>{l("Flatten wrappers","تنظيم التداخل","Убрать обёртки")}</button>
