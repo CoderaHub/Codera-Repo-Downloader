@@ -69,7 +69,7 @@ pub(super) async fn download_release(
     }
     if j.docs {
         for doc in [
-            "manifest.json".to_owned(),
+            "manifest.json".to_owned(), "release.crdb".into(),
             "checksums.sha256".into(),
             format!("release-{}.md", safe(format::display_tag(&r.tag)).to_lowercase()),
         ] {
@@ -263,14 +263,23 @@ pub(super) async fn download_release(
             &report,
             &mut map,
         )?;
-        generated(&folder, "Checksums.sha256", &checks, &mut map)?;
+        let legacy=j.flat || j.engine!="none" || r.direct || snapshot;
+        if legacy {generated(&folder, "Checksums.sha256", &checks, &mut map)?;}
         let mut info = serde_json::to_value(j)?;
         info["dir"] = json!("");
         info["pattern"] = Value::Null;
         let manifest = serde_json::to_string_pretty(
             &json!({"repository":repo,"job":info,"sha":sha,"hashes":map,"bytes":bytes,"count":selected.len()}),
         )?;
-        generated(&folder, "Manifest.json", &manifest, &mut map)?;
+        if !r.direct && !snapshot {
+            let digest=crdb::release(folder,&repo,&r.tag,&manifest)?;
+            map.insert("Release.crdb".into(),digest);
+        }
+        if legacy {
+            let mut value:Value=serde_json::from_str(&manifest)?;
+            value["hashes"]=json!(map);
+            generated(folder,"Manifest.json",&serde_json::to_string_pretty(&value)?,&mut map)?;
+        }
     }
     if j.links && !snapshot {
         generated(

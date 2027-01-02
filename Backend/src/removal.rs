@@ -10,10 +10,11 @@ fn ordinary(p: &Path) -> Result<()> {
 
 type FileMap = std::collections::BTreeMap<String, String>;
 
-const PROJECT_FILES: [&str; 5] = [
+const PROJECT_FILES: [&str; 6] = [
     "SOURCE-CLONE.md",
     "README.md",
     "GitHub-Repository.url",
+    "GitHub-Releases.url",
     "Official-Website.url",
     "Download-Report.md",
 ];
@@ -42,6 +43,7 @@ pub(super) fn created_files(root: &Path, job: &Job) -> FileMap {
     }
     if job.links {
         record("GitHub-Repository.url");
+        record("GitHub-Releases.url");
         if Url::parse(&job.home)
             .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some())
         {

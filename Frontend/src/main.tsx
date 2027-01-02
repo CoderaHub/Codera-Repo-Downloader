@@ -170,7 +170,7 @@ const defaults = {
   exclude: "",
   template: "{ProjectName} v{Version}",
   custom: "",
-  engine: "zip",
+  engine: "none",
   previousEngine: "zip",
   eco: false,
   cacheMiB: 16,
@@ -428,7 +428,7 @@ function select(p: Plan, c: Config, rows: Row[]) {
           const done = known?.has(identity(a)) ?? false;
           return {
             ...a,
-            selected: r.direct ? !done : !!(
+            selected: r.direct ? !done : (a.source && ok && !done) || !!(
               ok &&
               !done &&
               !exc?.test(n) &&
@@ -454,6 +454,8 @@ function enqueue(p: Plan, c: Config, ar: boolean, scheduled=0, first=false) {
     .map((r) => ({
       ...c,
       docs: true,
+      html: true,
+      ...(c.profile===4 ? {engine:"none",flat:false}:{}),
       links: true,
       ar,
       batch, scheduled,
@@ -586,6 +588,7 @@ function App() {
     ar ? arabic : i.language === "ru" ? russian : en;
   const gradient = useGradient(dark);
   const patch = (v: Partial<Config>) => {
+    if(v.profile===4){v.engine="none";v.flat=false;v.html=true}
     if (v.lanes !== undefined) v.lanes = Math.min(6, Math.max(1, v.lanes));
     if (v.parallel !== undefined)
       v.parallel = Math.min(24, Math.max(0, Math.trunc(v.parallel)));
@@ -1293,7 +1296,7 @@ function App() {
     t("آخر مستقر · ملفات محددة", "Latest stable · selective"),
     t("كل الإصدارات · جميع الملفات", "All releases · all assets"),
     t("كل الإصدارات · ملفات محددة", "All releases · selective"),
-    t("المصدر فقط", "Source only"),
+    t("الحد الأدنى · المصدر والتوثيق", "Minimum · Source and Documentation"),
     t("مخصص", "Custom"),
   ];
   const ranges = [
@@ -1564,7 +1567,7 @@ function App() {
         <label className="check">
           <input
             type="checkbox"
-            checked={c.engine !== "none"}
+            disabled={c.profile===4} checked={c.profile!==4 && c.engine !== "none"}
             onChange={(e) =>
               patch(
                 e.target.checked
@@ -1578,7 +1581,7 @@ function App() {
         <label className="check">
           <input
             type="checkbox"
-            checked={!c.flat}
+            disabled={c.profile===4} checked={c.profile===4 || !c.flat}
             onChange={() => patch({ flat: !c.flat })}
           />
           {l(
@@ -1623,8 +1626,7 @@ function App() {
           const systems = platforms(c, pre),
             types = c[key].split(",").filter(Boolean);
           const selective = ![0, 2, 4].includes(c.profile);
-          const source =
-            c.profile === 4 || (selective && types.includes("source"));
+          const source = true;
           const active = enabled && (!pre || c.profile >= 2);
           const label = pre
             ? t("التجريبية", "Pre-release")
@@ -1661,7 +1663,7 @@ function App() {
                   return (
                     <button
                       type="button"
-                      disabled={!active}
+                      disabled={!active || system==="source"}
                       key={system}
                       aria-pressed={checked}
                       onClick={() => {
@@ -1735,14 +1737,7 @@ function App() {
         })}
       </div>
       <div className="wrap">
-        {flag(
-          "html",
-          l(
-            "Offline release page",
-            "صفحة الإصدار دون إنترنت",
-            "Автономная страница",
-          ),
-        )}
+        <small>{l("Included per release · Source ZIP, Release.crdb, notes, shortcut and offline HTML","مع كل إصدار · المصدر وقاعدة الإصدار والملاحظات والاختصار وصفحة HTML دون اتصال","В каждом выпуске · исходники, Release.crdb, заметки, ярлык и HTML")}</small>
         {c.engine !== "none" &&
           flag(
             "eco",

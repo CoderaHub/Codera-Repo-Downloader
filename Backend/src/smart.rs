@@ -462,7 +462,7 @@ async fn update(
         let mut copies = vec![];
         for (i, a) in r.files.iter_mut().enumerate() {
             let l = &lines[start + i];
-            a.selected = chosen.contains(&(start + i));
+            a.selected = chosen.contains(&(start + i)) || (a.source && lines[start].new);
             if merge && zip && matches!(l.status.as_str(), "local" | "verified") {
                 if let Some(x) = &l.found {
                     if x.bytes != u64::MAX {
@@ -509,7 +509,7 @@ async fn update(
             hub: None,
             project_name: label.clone(),
             eco: true,
-            html: false,
+            html: true,
             batch: batch.clone(),
             id: uuid::Uuid::new_v4().to_string(),
             dir: root.parent().unwrap().display().to_string(),
@@ -563,6 +563,7 @@ async fn update(
             }
         }
         save(app, &job.id, &row)?;
+        crdb::project(&root,&job.repo,&job.r.tag,"update",&json!({"bytes":row["result"]["bytes"]}),&row["result"]["hashes"])?;
     }
     Ok(json!(outputs))
 }

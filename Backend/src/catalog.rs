@@ -272,7 +272,8 @@ fn import_release(root: &Path, path: &Path) -> Result<Option<Value>> {
     ordinary(path, directory)?;
     let flat = name.strip_suffix(" - Manifest.json").filter(|s| !s.is_empty() && !directory);
     let mut cached = None;
-    let text = if directory || flat.is_some() {
+    let portable=directory && !path.join(MANIFEST).try_exists()? && path.join("Release.crdb").try_exists()?;
+    let text = if portable { crate::crdb::manifest(&path.join("Release.crdb"))? } else if directory || flat.is_some() {
         let source = if directory { path.join(MANIFEST) } else { path.to_owned() };
         if !source.try_exists()? {
             return Ok(None);
@@ -306,7 +307,12 @@ fn import_release(root: &Path, path: &Path) -> Result<Option<Value>> {
     } else {
         audit_zip(path)?
     };
-    manifest.check(&files, &text)?;
+    if portable {
+        let mut checked=files.clone();
+        ensure!(checked.remove("Release.crdb").is_some(),"Missing database");
+        checked.insert(MANIFEST.into(),hash(text.as_bytes())?.1);
+        manifest.check(&checked,&text)?;
+    } else {manifest.check(&files, &text)?;}
     if let Some(label) = flat {
         files = files.into_iter().map(|(k, v)| (format!("{label} - {k}"), v)).collect();
     }
@@ -489,6 +495,28 @@ mod tests {
                         "selected":true}]}
             }
         }))
+    }
+
+    #[test]
+    fn portable_five_files() -> Result<()> {
+        let root=crate::new_dir(&std::env::temp_dir(),"portable-five")?;
+        let folder=crate::new_dir(&root,"v1")?;
+        let mut v=metadata()?;
+        v["job"]["links"]=json!(true);
+        v["job"]["r"]["files"][0]["name"]=json!("Source.zip");
+        v["job"]["r"]["files"][0]["source"]=json!(true);
+        v["hashes"]=json!({});
+        for key in ["Source.zip","Release.html","RELEASE-v1.md","Release-Page.url"] {
+          fs::write(folder.join(key),"hello")?;
+          if key!="Release-Page.url"{v["hashes"][key]=json!(hash(&b"hello"[..])?.1);}
+        }
+        crate::crdb::release(&folder,"owner/repo","v1",&v.to_string())?;
+        assert_eq!(fs::read_dir(&folder)?.count(),5);
+        let row=import_release(&root,&folder)?.unwrap();
+        maintenance::verify_row(&row)?;
+        fs::write(folder.join("Source.zip"),"changed")?;
+        assert!(import_release(&root,&folder).is_err());
+        fs::remove_dir_all(root)?;Ok(())
     }
 
     #[test]

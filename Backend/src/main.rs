@@ -322,6 +322,7 @@ mod flat;
 mod layout;
 mod fair;
 mod reuse;
+mod crdb;
 mod repair;
 mod history_pages;
 mod format;
@@ -663,6 +664,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         if j.links {
             shortcut(&root, "GitHub-Repository.url", &url)?;
             if let Ok(u) = Url::parse(&j.home) {
+            shortcut(&root,"GitHub-Releases.url",&format!("{url}/releases"))?;
                 if matches!(u.scheme(), "http" | "https") && u.host().is_some() {
                     shortcut(&root, "Official-Website.url", &j.home)?
                 }
@@ -677,6 +679,9 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         new_dir(&layout::destination(&root, r.direct, &r.tag)?, &j.name)?
     };
     let checkpoint = previous.filter(|v| v.get("packing").is_some());
+    if j.docs && !r.direct {
+        crdb::project(&root,&repo,&r.tag,"started",&json!({"job":j.id}),&Value::Null)?;
+    }
     if let Some(saved) = checkpoint {
         ensure!(
             saved["job"] == serde_json::to_value(j)? && j.engine != "none",
@@ -735,6 +740,9 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     row["summary"] = json!(summary);
     save(app, &j.id, &row)?;
     if j.docs && row["smart"] != true {
+    if j.docs && !r.direct {
+        crdb::project(&root,&repo,&r.tag,outcome,&json!({"job":j.id,"bytes":row["result"]["bytes"],"summary":row["summary"]}),&row["result"]["hashes"])?;
+    }
         let message = if result.is_ok() {
             "Verified locally".into()
         } else {

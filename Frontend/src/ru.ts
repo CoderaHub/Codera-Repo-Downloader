@@ -11,6 +11,7 @@ export const ru: Record<string, string> = {
   "Latest stable · selective": "Последний стабильный · выборочно",
   "All releases · all assets": "Все выпуски · все файлы",
   "All releases · selective": "Все выпуски · выборочно",
+  "Minimum · Source and Documentation": "Минимум · исходный код и документация",
   "Source only": "Только исходный код",
   Custom: "Свой профиль",
   "All releases": "Все выпуски",
