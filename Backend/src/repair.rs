@@ -92,6 +92,43 @@ fn inventory(
     }
     Ok(())
 }
+// A standalone compressed stream (e.g. a TinyASR .tzf.gz model) is not
+// necessarily a tarball. Validate it to EOF without extracting to disk.
+fn check_stream(reader: impl Read) -> Result<()> {
+    const LIMIT: u64 = 64 << 30;
+    let mut input = progress::Reader(reader.take(LIMIT + 1), false);
+    ensure!(std::io::copy(&mut input, &mut std::io::sink())? <= LIMIT, "Archive scan limit");
+    Ok(())
+}
+
+fn check_archive(path: &Path, name: &str) -> Result<()> {
+    if name.ends_with(".gz") && !name.ends_with(".tar.gz") {
+        let src = std::io::BufReader::new(fs::File::open(path)?);
+        return check_stream(flate2::bufread::MultiGzDecoder::new(src));
+    }
+    if name.ends_with(".xz") && !name.ends_with(".tar.xz") {
+        let src = std::io::BufReader::new(fs::File::open(path)?);
+        return check_stream(lzma_rust2::XzReader::new(src, true));
+    }
+    archives::audit(path).map(|_| ())
+}
+
+#[test]
+fn standalone_gzip_checks_all_members_and_rejects_corruption() -> Result<()> {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(b"TZF7 model")?;
+    let mut data = encoder.finish()?;
+    data.extend_from_within(..);
+    let verify = |data: &[u8]| check_stream(flate2::bufread::MultiGzDecoder::new(data));
+    verify(&data)?;
+    assert!(verify(&data[..data.len() - 1]).is_err());
+    let crc = data.len() - 8;
+    data[crc] ^= 1;
+    assert!(verify(&data).is_err());
+    Ok(())
+}
+
 pub(super) fn inspect(
     dir: &Path,
     base: &Path,
@@ -193,8 +230,11 @@ pub(super) fn inspect(
                 if let Err(e) = result {
                     warnings.push(format!("{name}: {e}"))
                 }
-            } else if archives_on && archives::special(&p) && archives::audit(&p).is_err() {
-                warnings.push(format!("Review archive: {name}"))
+            } else if archives_on && archives::special(&p) {
+                progress::archive();
+                if check_archive(&p, &name.to_ascii_lowercase()).is_err() {
+                    warnings.push(format!("Review archive: {name}"))
+                }
             }
             progress::check()?;
             let after = p.metadata()?;

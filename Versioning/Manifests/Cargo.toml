@@ -41,6 +41,14 @@ opt-level=3
 [profile.dev.package.miniz_oxide]
 opt-level=3
 
+# Deep repair validates streams to EOF, including large model weights.
+[profile.dev.package.flate2]
+opt-level=3
+[profile.dev.package.zlib-rs]
+opt-level=3
+[profile.dev.package.crc32fast]
+opt-level=3
+
 [profile.dev.package.lzma-rust2]
 opt-level=2
 [profile.dev.package.sevenz-rust2]

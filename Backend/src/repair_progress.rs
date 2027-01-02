@@ -156,11 +156,14 @@ impl<R: Read> Read for Reader<R> {
             STATUS.lock().unwrap().throttled += 1;
             std::thread::sleep(Duration::from_millis(1));
         }
-        if HERE.get() && self.1 {
+        if HERE.get() && n > 0 {
             let mut s = STATUS.lock().unwrap();
+            // Decompression is active work, but only source bytes belong in the total.
             s.last = Some(Instant::now());
-            s.bytes += n as u64;
-            s.read += n as u64;
+            if self.1 {
+                s.bytes += n as u64;
+                s.read += n as u64;
+            }
         }
         Ok(n)
     }
