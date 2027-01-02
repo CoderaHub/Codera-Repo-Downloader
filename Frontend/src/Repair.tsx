@@ -8,7 +8,7 @@ import {OrganizeModal} from "./OrganizeModal";
 
 type L=(en:string,ar:string,ru:string)=>string;
 type Input={root:string;repo:string;hf:boolean;mode:string;template:string};
-type Result=Input & {kind:string;count:number;key:string;steps:{from:string;to:string;restore?:boolean}[];warnings:string[];duplicates:string[];choices:number[];input:Input};
+type Result=Input & {metrics:Progress;kind:string;count:number;key:string;steps:{from:string;to:string;restore?:boolean}[];warnings:string[];duplicates:string[];choices:number[];input:Input};
 type RecordItem={root:string;id:string;state:string};
 type Props={root:string;l:L;busy:boolean;account:string;refresh:()=>Promise<unknown>;onQueueFiles:React.ComponentProps<typeof RepoSync>["onQueueFiles"]};
 const call=<T,>(action:string,input:unknown)=>invoke<T>("repair",{action,input});
@@ -18,7 +18,7 @@ function ProjectHistory({p,l}:{p:Result;l:L}){
  const [events,set]=useState<EventRow[]>(),[error,fail]=useState("");
  function download(csv:boolean){
  const clean=(s:string)=>'"'+(/^[=+@\\s-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
- const content=csv?["Time,Action,Tag",...(events||[]).map(r=>[new Date(r.at*1000).toISOString(),r.kind,r.tag].map(clean).join(","))].join("\r\n"):JSON.stringify({repo:p.repo,count:p.count,steps:p.steps,warnings:p.warnings,duplicates:p.duplicates,events},null,2);
+ const content=csv?["Time,Action,Tag",...(events||[]).map(r=>[new Date(r.at*1000).toISOString(),r.kind,r.tag].map(clean).join(","))].join("\r\n"):JSON.stringify({repo:p.repo,mode:p.input.mode,count:p.count,metrics:p.metrics,steps:p.steps,warnings:p.warnings,duplicates:p.duplicates,events},null,2);
  const a=document.createElement("a");a.download="Project-Report."+(csv?"csv":"json");a.href=URL.createObjectURL(new Blob([content],{type:csv?"text/csv":"application/json"}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
  }
  return <><div className="line"><button onClick={()=>{fail("");void call<EventRow[]>("events",p.input).then(set).catch(e=>fail(String(e)))}}>{l("Project History","سجل المشروع","История проекта")}</button>
@@ -28,7 +28,7 @@ function ProjectHistory({p,l}:{p:Result;l:L}){
  {events&&<button onClick={()=>download(true)}>CSV</button>}</div>
  {error&&<p>{error}</p>}{events&&<div style={{maxHeight:240,overflow:"auto"}}>{events.map((e,i)=><p key={i}>{new Date(e.at*1000).toLocaleString()} · {e.kind} · <bdi>{e.tag}</bdi></p>)}</div>}</>
 }
-type Progress={active:boolean;paused:boolean;cancel:boolean;phase:string;file:string;total:number;bytes:number;files:number;done:number;cached:number;speed:number};
+type Progress={waiting:boolean;idle:number;priority:boolean;active:boolean;paused:boolean;cancel:boolean;phase:string;file:string;total:number;bytes:number;files:number;done:number;cached:number;speed:number};
 const control=(command:string)=>invoke<Progress>("repair_status",{command});
 const size=(n:number)=>n>=1073741824?(n/1073741824).toFixed(2)+" GiB":n>=1048576?(n/1048576).toFixed(1)+" MiB":Math.round(n/1024)+" KiB";
 function Monitor({l}:{l:L}){
@@ -37,15 +37,17 @@ function Monitor({l}:{l:L}){
  const poll=async()=>{try{const x=await control("status");if(live)set(x)}catch{}};
  void poll();const timer=setInterval(poll,300);return()=>{live=false;clearInterval(timer)}},[]);
  if(!p?.active)return null;
- const percent=p.total?Math.min(100,p.bytes*100/p.total):0;
+ const percent=p.total?Math.min(p.done===p.files?100:99.9,p.bytes*100/p.total):0;
  const seconds=Math.ceil((p.total-p.bytes)/p.speed);
  const phases:Record<string,string>={inventory:l("Counting files","حصر الملفات","Подсчёт файлов"),scan:l("Checking files","فحص الملفات","Проверка файлов"),compare:l("Comparing records","مقارنة السجلات","Сравнение"),commit:l("Saving changes","حفظ التغييرات","Сохранение")};
  return <section className="card" role="status">
  <div className="line"><strong>{p.cancel?l("Cancelling…","جارٍ الإلغاء…","Отмена…"):p.paused?l("Paused","متوقف مؤقتًا","Приостановлено"):phases[p.phase]||p.phase}</strong>
  {p.phase==="scan"&&<b>{percent.toFixed(1)}%</b>}</div>
+ {p.waiting&&<p role="alert">{l("Waiting for disk or archive processing","في انتظار القراءة أو معالجة الأرشيف","Ожидание чтения или архива")} · {p.idle}s</p>}
+ {p.priority&&<small>{l("Downloads have priority","الأولوية للتحميلات","Приоритет загрузок")}</small>}
  <progress style={{width:"100%",accentColor:"var(--accent)"}} max={100} value={p.phase==="scan"&&p.total?percent:undefined}/>
  <p dir="ltr" style={{overflowWrap:"anywhere"}}>{p.file}</p>
- <div className="line">{p.done} / {p.files} {l("Files","ملف","Файлов")} · {size(p.bytes)} / {size(p.total)} · {l("Cached","من الذاكرة المؤقتة","Из кеша")} {p.cached}
+ <div className="line">{p.done} / {p.files} · {l("Remaining","المتبقي","Осталось")} {p.files-p.done} ·  {l("Files","ملف","Файлов")} · {size(p.bytes)} / {size(p.total)} · {l("Cached","من الذاكرة المؤقتة","Из кеша")} {p.cached}
  {p.phase==="scan"&&!p.paused&&p.speed>0&&<> · {size(p.speed)}/s · {l("Bytes remaining ETA","الوقت التقريبي للقراءة","Осталось чтения")} ≈ {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</>}</div>
  {p.phase!=="commit"&&!p.cancel&&<div className="line"><button onClick={()=>void control(p.paused?"resume":"pause").then(set)}>{p.paused?l("Resume","استئناف","Продолжить"):l("Pause","إيقاف مؤقت","Пауза")}</button><button onClick={()=>void control("cancel").then(set)}>{l("Cancel","إلغاء","Отмена")}</button></div>}</section>
 }
@@ -140,7 +142,7 @@ export function Repair({root,l,busy,account,refresh,onQueueFiles}:Props){
  {mode!=="quick"&&<div className="line"><label>{l("Parallel Files","الملفات المتوازية","Параллельные файлы")}<select value={workers} onChange={e=>W(Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n}>{n}</option>)}</select></label><label><input type="checkbox" checked={eco} onChange={()=>E(!eco)}/>{l("Reduce Disk Load","تقليل ضغط القراءة","Снизить нагрузку")}</label></div>}
  {mode==="custom"&&<div className="line"><label><input type="checkbox" checked={hashes||archives} disabled={archives} onChange={()=>{H(!hashes);clear()}}/> SHA-256</label><label><input type="checkbox" checked={archives} onChange={()=>{A(!archives);clear()}}/>{l("Inspect Archives","فحص الأرشيفات","Проверить архивы")}</label></div>}
  {mode!=="quick"&&(mode==="deep"||hashes||archives)&&<label><input type="checkbox" checked={force} onChange={()=>{F(!force);clear()}}/>{l("Force Full Verification","إعادة التحقق الكامل دون استخدام النتائج السابقة","Полная проверка без кеша")}</label>}
- <button className="primary" disabled={!roots.length||busy} onClick={scan}><ScanSearch/>{l("2. Analyze","٢. تحليل","2. Анализ")}</button>
+ <button className="primary" disabled={!roots.length} onClick={scan}><ScanSearch/>{l("2. Analyze","٢. تحليل","2. Анализ")}</button>
  </fieldset>
  {busy&&<p>{l("Finish the queue before applying repairs.","أكمل الطابور قبل تنفيذ الإصلاح.","Дождитесь завершения очереди.")}</p>}
  {working&&<p>{l("You can switch pages during the scan.","يمكنك الانتقال إلى صفحات أخرى أثناء الفحص.","Во время проверки можно сменить страницу.")}</p>}

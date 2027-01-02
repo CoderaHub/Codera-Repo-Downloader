@@ -814,6 +814,7 @@ async fn run_job(app: tauri::AppHandle, job: Job, source_estimate: Option<u64>) 
     if let Some(n) = source_estimate.filter(|n| *n > 0 && job.r.tag == "no-published-release") {
         estimate::remember(&job.batch, n);
     }
+    let _priority=repair_progress::Download::begin();
     let result = providers::run(&app, &job).await;
     app.state::<Control>().0.lock().unwrap().remove(&job.id);
     result.map_err(|e| format!("{e:#}"))

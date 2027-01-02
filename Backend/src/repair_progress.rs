@@ -5,6 +5,11 @@ use std::time::Instant;
 #[derive(Default)]
 struct State {
     active: bool,
+    last: Option<Instant>,
+    batches: usize,
+    archives: usize,
+    peak: usize,
+    throttled: usize,
     width: usize,
     eco: bool,
     paused: bool,
@@ -78,7 +83,8 @@ pub fn repair_status(command: String) -> Value {
                 .as_secs_f64()
         })
         .unwrap_or_default();
-    json!({"active":s.active,"paused":s.paused,"phase":s.phase,"file":s.file,"total":s.total,"bytes":s.bytes,"done":s.done,"files":s.files,"cached":s.cached,"speed":s.read as f64/elapsed.max(0.01),"cancel":s.cancel})
+    let idle = s.last.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+    json!({"waiting":s.active&&!s.paused&&idle>=5,"idle":idle,"width":s.width,"peak":s.peak,"batches":s.batches,"archives":s.archives,"throttled":s.throttled,"priority":low(),"active":s.active,"paused":s.paused,"phase":s.phase,"file":s.file,"total":s.total,"bytes":s.bytes,"done":s.done,"files":s.files,"cached":s.cached,"speed":s.read as f64/elapsed.max(0.01),"cancel":s.cancel})
 }
 pub fn check() -> Result<()> {
     if !HERE.get() {
@@ -110,6 +116,7 @@ pub fn phase(name: &str) -> Result<()> {
             s.start = Some(Instant::now());
             s.delay = Duration::ZERO;
         }
+        s.last = Some(Instant::now());
         s.phase = name.into();
         s.file.clear();
     }
@@ -118,6 +125,7 @@ pub fn phase(name: &str) -> Result<()> {
 pub fn add(size: u64) {
     if HERE.get() {
         let mut s = STATUS.lock().unwrap();
+        s.last = Some(Instant::now());
         s.total = s.total.saturating_add(size);
         s.files += 1;
     }
@@ -125,6 +133,7 @@ pub fn add(size: u64) {
 pub fn begin(name: &str) {
     if HERE.get() {
         let mut s = STATUS.lock().unwrap();
+        s.last = Some(Instant::now());
         s.file = name.into();
         s.phase = "scan".into();
     }
@@ -132,6 +141,7 @@ pub fn begin(name: &str) {
 pub fn finish(cached: u64, hit: bool) {
     if HERE.get() {
         let mut s = STATUS.lock().unwrap();
+        s.last = Some(Instant::now());
         s.bytes += cached;
         s.done += 1;
         s.cached += usize::from(hit);
@@ -142,11 +152,13 @@ impl<R: Read> Read for Reader<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         check().map_err(|_| std::io::Error::other("Repair cancelled"))?;
         let n = self.0.read(buf)?;
-        if HERE.get() && self.1 && n > 0 && (STATUS.lock().unwrap().eco || pressure()) {
+        if HERE.get() && self.1 && n > 0 && (STATUS.lock().unwrap().eco || pressure() || low()) {
+            STATUS.lock().unwrap().throttled += 1;
             std::thread::sleep(Duration::from_millis(1));
         }
         if HERE.get() && self.1 {
             let mut s = STATUS.lock().unwrap();
+            s.last = Some(Instant::now());
             s.bytes += n as u64;
             s.read += n as u64;
         }
@@ -230,4 +242,34 @@ fn pressure() -> bool {
 #[cfg(not(windows))]
 fn pressure() -> bool {
     false
+}
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+pub struct Download;
+impl Download {
+    pub fn begin() -> Self {
+        DOWNLOADS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+impl Drop for Download {
+    fn drop(&mut self) {
+        DOWNLOADS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+fn low() -> bool {
+    DOWNLOADS.load(Ordering::Relaxed) > 0
+}
+pub fn batch(n: usize) {
+    if HERE.get() {
+        let mut s = STATUS.lock().unwrap();
+        s.batches += 1;
+        s.peak = s.peak.max(n);
+    }
+}
+pub fn archive() {
+    if HERE.get() {
+        STATUS.lock().unwrap().archives += 1;
+    }
 }

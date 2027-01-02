@@ -168,6 +168,7 @@ pub(super) fn inspect(
             let mut warnings = Vec::new();
             if archives_on && name.to_ascii_lowercase().ends_with(".zip") {
                 let result = (|| -> Result<()> {
+                    progress::archive();
                     let mut z = zip::ZipArchive::new(fs::File::open(&p)?)?;
                     let mut total = 0u64;
                     for i in 0..z.len() {
@@ -204,6 +205,7 @@ pub(super) fn inspect(
             progress::finish(0, false);
             Ok((name, p, sig, digest, warnings))
         };
+        progress::batch(pending.len());
         let results = if pending.len() == 1 {
             vec![process(pending.pop().unwrap())?]
         } else {
@@ -309,9 +311,9 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
         req.mode == "deep" || req.archives,
     )?;
     progress::phase("compare")?;
+    let mut verified = Map::new();
     if deep {
         let legacy = root.join("Manifest.json");
-    let mut verified = Map::new();
         if legacy.is_file() && legacy.metadata()?.len() <= 8388608 {
             catalog::ordinary(&legacy, false)?;
             if let Ok(v) = serde_json::from_reader::<_, Value>(fs::File::open(&legacy)?) {
@@ -330,8 +332,6 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
         }
     }
     let detected = origin(root)
-        .or_else(|| crdb::identify(root).ok())
-        .or_else(|| {
         .or_else(|| {
             let file = root.join("Manifest.json");
             catalog::ordinary(&file, false).ok()?;
@@ -344,6 +344,8 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
                 s(&value, "source").starts_with("https://huggingface.co/"),
             ))
         })
+        .or_else(|| crdb::identify(root).ok())
+        .or_else(|| {
             known
                 .first()
                 .map(|r| (s(&r["job"], "repo"), !r["job"]["hub"].is_null()))
@@ -721,9 +723,9 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
         ensure!(!tracked(&db,root)?.iter().any(|r|r["state"]=="active"),"Active project");
     }
     if action=="events"{return crdb::history(root)}
+    if action=="details"{return crdb::details(root)}
     if action=="rebuild" {
         let preview=plan(&db,&req)?;
-    if action=="details"{return crdb::details(root)}
         ensure!(preview["key"]==input["key"],"Preview changed");
         let repo=s(&preview,"repo");
         ensure!(!repo.is_empty(),"Identify the repository first");
@@ -761,9 +763,9 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
     if root.join("Project.crdb").exists(){crdb::project(root,"","","undo",&json!({"id":input["id"]}),&Value::Null)?;crdb::checkpoint(&app,root,&crdb::identify(root)?.0)?;}
     return Ok(json!(true))}
     let mut report=plan(&db,&req)?;
-    let steps:Vec<Step>=serde_json::from_value(report.as_object_mut().unwrap().remove("internal").unwrap())?;
-    if action=="scan"{progress::check()?;return Ok(report)}
     let verified:Map=serde_json::from_value(report.as_object_mut().unwrap().remove("verified").unwrap())?;
+    let steps:Vec<Step>=serde_json::from_value(report.as_object_mut().unwrap().remove("internal").unwrap())?;
+    if action=="scan"{progress::check()?;report["metrics"]=progress::repair_status("status".into());report["metrics"]["active"]=json!(false);report["metrics"]["phase"]=json!("complete");return Ok(report)}
     ensure!(action=="apply" && report["key"]==input["key"],"Preview has changed. Scan again");
     let choices:Vec<usize>=serde_json::from_value(input["choices"].clone())?;
     let mut selected:Vec<_>=steps.into_iter().enumerate().filter(|(i,_)|choices.contains(i)).map(|(_,s)|s).collect();

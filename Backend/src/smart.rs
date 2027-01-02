@@ -564,6 +564,7 @@ async fn update(
         .await??;
         let tracker = metrics::JobTracker::start(None, false);
         save(app, &job.id, &row)?;
+        let _priority=repair_progress::Download::begin();
         let result = accounts::SESSION
             .scope(
                 owner.clone(),
