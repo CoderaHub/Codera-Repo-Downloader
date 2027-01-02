@@ -742,6 +742,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     save(app, &j.id, &row)?;
     if j.docs && !r.direct {
         crdb::project(&root,&repo,&r.tag,outcome,&json!({"job":j.id,"bytes":row["result"]["bytes"],"summary":row["summary"]}),&row["result"]["hashes"])?;
+        crdb::checkpoint(app,&root,&repo)?;
     }
     if j.docs && row["smart"] != true {
         let message = if result.is_ok() {

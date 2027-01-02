@@ -476,6 +476,11 @@ pub(crate) async fn run(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     row["summary"] = json!(tracker.finalize(outcome));
     save(app, &j.id, &row)?;
     if outcome == "done" {
+        // Direct targets can be shared with unrelated repositories. Imports are read-only.
+        if !spec.import && (!spec.direct_target || !spec.resolved_root.is_empty()) && !j.r.files.iter().any(|a|a.name.eq_ignore_ascii_case("Project.crdb")) {
+            crate::crdb::project(&dir,&spec.repo,&spec.revision,"hub",&json!({"provider":"huggingface","kind":spec.kind,"bytes":row["result"]["bytes"]}),&row["result"]["hashes"])?;
+            crate::crdb::checkpoint(app,&dir,&spec.repo)?;
+        }
         if let Ok(conn) = database(app) {
             let binding = json!({
                 "kind": spec.kind,

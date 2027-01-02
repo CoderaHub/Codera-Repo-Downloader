@@ -439,6 +439,10 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
         if root.join("Project.crdb").try_exists()? {
             if let Err(e) = crdb::validate(root, &repo) {
                 warnings.push(format!("Project.crdb: {e}"));
+                let available=db.query_row("SELECT EXISTS(SELECT 1 FROM project_recovery WHERE root=?1 AND repo=?2 COLLATE NOCASE)",[root.to_string_lossy().as_ref(),repo.as_str()],|r|r.get::<_,bool>(0)).unwrap_or(false);
+                if available {
+                    steps.push(Step{from:String::new(),to:"Project.crdb".into(),body:"restore".into(),stamp:String::new()});
+                }
             }
         } else {
             steps.push(Step {
@@ -558,7 +562,7 @@ fn plan(db: &Connection, req: &Request) -> Result<Value> {
     let key = hex_digest(Sha256::digest(serde_json::to_vec(&steps)?));
     Ok(
         json!({"root":req.root,"repo":repo,"hf":hf,"kind":prefix.trim_end_matches('/'),"count":files.len(),"warnings":warnings,"duplicates":duplicates,"key":key,
- "steps":steps.iter().map(|x|json!({"from":x.from,"to":x.to})).collect::<Vec<_>>(),"internal":steps}),
+ "steps":steps.iter().map(|x|json!({"from":x.from,"to":x.to,"restore":x.to=="Project.crdb" && x.body=="restore"})).collect::<Vec<_>>(),"internal":steps}),
     )
 }
 
@@ -695,6 +699,7 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
         let mut warnings=vec![];
         inspect(root,root,true,&mut files,&mut warnings,Some(&db),false)?;
         progress::phase("commit")?;
+        if crdb::validate(root,&repo).is_err() && crdb::restore(&db,root,&repo).unwrap_or(false){return Ok(json!(root.join("Project.crdb")))}
         return crdb::recover(root,&repo,&json!(files));
     }
     if action=="link"{
@@ -721,7 +726,7 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
        return Ok(json!(true))
     }
     if action=="undo"{undo(&db,&s(&input,"id"),root)?;
-    if root.join("Project.crdb").exists(){crdb::project(root,"","","undo",&json!({"id":input["id"]}),&Value::Null)?;}
+    if root.join("Project.crdb").exists(){crdb::project(root,"","","undo",&json!({"id":input["id"]}),&Value::Null)?;crdb::checkpoint(&app,root,&crdb::identify(root)?.0)?;}
     return Ok(json!(true))}
     let mut report=plan(&db,&req)?;
     let steps:Vec<Step>=serde_json::from_value(report.as_object_mut().unwrap().remove("internal").unwrap())?;
@@ -735,12 +740,16 @@ pub async fn repair(app: tauri::AppHandle, action: String, input: Value) -> Resu
     selected.retain(|op|op.to!="Project.crdb");
     let actions=selected.iter().map(|op|json!({"from":op.from,"to":op.to})).collect::<Vec<_>>();
     let repo=s(&report,"repo");
-    if root.join("Project.crdb").exists(){crdb::validate(root,&repo)?;}
+    if root.join("Project.crdb").exists(){
+        if create{progress::phase("commit")?;crdb::restore(&db,root,&repo)?;}
+        else{crdb::validate(root,&repo)?;}
+    }
     if create {progress::phase("commit")?;crdb::project(root,&repo,"","registered",&json!({}),&Value::Null)?;}
     let id=if selected.is_empty()&&create{String::new()}else{mutate(&db,root,&selected)?};
     if root.join("Project.crdb").exists(){
        crdb::project(root,&repo,"","repair",&json!({"id":id,"mode":req.mode,"actions":actions}),&Value::Null)?;
     }
+    if root.join("Project.crdb").exists(){crdb::checkpoint(&app,root,&repo)?;}
     Ok(json!(id))
  }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }
