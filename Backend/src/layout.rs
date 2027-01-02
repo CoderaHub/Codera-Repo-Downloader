@@ -1,6 +1,6 @@
 use super::*;
 
-fn safe_root(root: &Path) -> Result<()> {
+pub(super) fn safe_root(root: &Path) -> Result<()> {
     ensure!(
         root.is_absolute() && root.parent().is_some(),
         "Invalid project"
@@ -62,7 +62,7 @@ fn candidate(root: &Path, row: &Value) -> Result<Option<PathBuf>> {
 }
 
 #[cfg(windows)]
-fn move_new(from: &Path, to: &Path) -> Result<()> {
+pub(super) fn move_new(from: &Path, to: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
@@ -138,6 +138,8 @@ fn organize<G>(
     }
     destination(root, false, "release")?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    repair::init(&tx)?;
+    let mut records = vec![];
     let mut moved = Vec::new();
     let result = (|| -> Result<()> {
         for (id, body, mut row, paths) in items {
@@ -161,6 +163,9 @@ fn organize<G>(
                 )? == 1,
                 "Record changed"
             );
+            records.push(json!({"id":id,"before":body,"after":row.to_string(),"paths":paths}));
+            tx.execute("DELETE FROM objects WHERE job=?1", [&id])?;
+            reuse::index(&tx, &id, &row)?;
             for p in paths {
                 catalog::ordinary(&p, p.is_dir())?;
                 let target = dest.join(p.file_name().unwrap());
@@ -168,6 +173,14 @@ fn organize<G>(
                 moved.push((p, target));
             }
         }
+        tx.execute(
+            "INSERT INTO repairs(id,root,steps,state) VALUES(?1,?2,?3,'organized')",
+            rusqlite::params![
+                uuid::Uuid::new_v4().to_string(),
+                root.to_string_lossy(),
+                serde_json::to_string(&records)?
+            ],
+        )?;
         tx.commit()?;
         Ok(())
     })();
@@ -191,8 +204,11 @@ pub async fn organize_releases(
     expected: Option<Vec<String>>,
 ) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _lock = hf::try_lock_root(Path::new(&root))?;
+        let mut db = database(&app)?;
+        organize::check_no_pending_jobs(&db, Path::new(&root))?;
         organize(
-            &mut database(&app)?,
+            &mut db,
             |id| removal::Guard::acquire(&app, id),
             Path::new(&root),
             expected,
@@ -208,10 +224,7 @@ fn release_layout_guards() -> Result<()> {
     let root = new_dir(&std::env::temp_dir(), "release-layout")?;
     let nested = destination(&root, false, "v1")?;
     assert_eq!(nested, root.join("Releases"));
-    assert_eq!(
-        destination(&root, false, format::SNAPSHOT_TAG)?,
-        root
-    );
+    assert_eq!(destination(&root, false, format::SNAPSHOT_TAG)?, root);
     let old = root.join("one.zip");
     let new = nested.join("one.zip");
     fs::write(&old, b"original")?;
@@ -251,6 +264,80 @@ fn migrate_tracked_only_and_recheck() -> Result<()> {
     assert_eq!(fs::read(root.join("private.txt"))?, b"manual");
     let saved: String = db.query_row("SELECT body FROM history", [], |r| r.get(0))?;
     maintenance::verify_row(&serde_json::from_str(&saved)?)?;
+    let id: String = db.query_row("SELECT id FROM repairs WHERE state='organized'", [], |r| {
+        r.get(0)
+    })?;
+    restore(&mut db, &root, &id, |_| Ok(()))?;
+    assert_eq!(fs::read(old.join("demo.txt"))?, b"original");
     fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+pub(super) fn restore<G>(
+    db: &mut rusqlite::Connection,
+    root: &Path,
+    key: &str,
+    guard: impl Fn(&str) -> Result<G>,
+) -> Result<()> {
+    let dest = root.join("Releases");
+    safe_root(&dest)?;
+    let raw: String = db.query_row(
+        "SELECT steps FROM repairs WHERE id=?1 AND state='organized' AND root=?2",
+        rusqlite::params![key, root.to_string_lossy()],
+        |r| r.get(0),
+    )?;
+    let entries: Vec<Value> = serde_json::from_str(&raw)?;
+    let mut guards = vec![];
+    let mut pending = vec![];
+    for entry in &entries {
+        guards.push(guard(&s(entry, "id"))?);
+        let row: Value = serde_json::from_str(&s(entry, "after"))?;
+        maintenance::verify_row(&row)?;
+        for p in serde_json::from_value::<Vec<PathBuf>>(entry["paths"].clone())? {
+            ensure!(
+                p.parent() == Some(root) && !p.try_exists()?,
+                "Original path unavailable"
+            );
+            let from = dest.join(p.file_name().context("Missing name")?);
+            catalog::ordinary(&from, from.is_dir())?;
+            pending.push((from, p));
+        }
+    }
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut moved = vec![];
+    let result = (|| -> Result<()> {
+        for entry in entries {
+            let id = s(&entry, "id");
+            let before = s(&entry, "before");
+            ensure!(
+                tx.execute(
+                    "UPDATE history SET body=?1 WHERE id=?2 AND body=?3",
+                    rusqlite::params![before, id, s(&entry, "after")]
+                )? == 1,
+                "Record changed"
+            );
+        }
+        for (from, to) in pending {
+            move_new(&from, &to)?;
+            moved.push((from, to));
+        }
+        for entry in serde_json::from_str::<Vec<Value>>(&raw)? {
+            let id = s(&entry, "id");
+            tx.execute("DELETE FROM objects WHERE job=?1", [&id])?;
+            reuse::index(&tx, &id, &serde_json::from_str(&s(&entry, "before"))?)?;
+        }
+        tx.execute(
+            "UPDATE repairs SET state='undone',steps='[]' WHERE id=?1",
+            [key],
+        )?;
+        tx.commit()?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        for (from, to) in moved.into_iter().rev() {
+            move_new(&to, &from)?
+        }
+        return Err(e);
+    }
     Ok(())
 }

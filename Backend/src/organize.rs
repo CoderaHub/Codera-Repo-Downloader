@@ -122,7 +122,7 @@ fn load_journal(db: &rusqlite::Connection, id: &str) -> Result<OrganizeJournal> 
     Ok(serde_json::from_str(&raw)?)
 }
 
-fn check_no_pending_jobs(db: &rusqlite::Connection, root: &Path) -> Result<()> {
+pub(super) fn check_no_pending_jobs(db: &rusqlite::Connection, root: &Path) -> Result<()> {
     let root_norm = root.to_string_lossy().replace('/', "\\").to_lowercase();
     let exists: bool = db
         .query_row(

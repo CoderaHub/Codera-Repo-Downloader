@@ -16,6 +16,15 @@ pub fn verify_row(row: &Value) -> Result<()> {
         path.is_absolute() && !path.is_symlink(),
         "Invalid archive path"
     );
+    if row["manualLink"]==true {
+        layout::safe_root(&path)?;
+        let mut files=BTreeMap::new();
+        repair::walk(&path,&path,true,&mut files,&mut Vec::new())?;
+        for (name,digest) in data["hashes"].as_object().context("Missing inventory")?{
+            ensure!(files.get(name).map(String::as_str)==digest.as_str(),"Missing or changed: {name}");
+        }
+        return Ok(())
+    }
     if data["flat"] == true {
         flat::check(row)?;
     } else {

@@ -204,7 +204,7 @@ fn remove_saved(db: &rusqlite::Connection, id: &str, files: bool) -> Result<bool
     };
     let row: Value = serde_json::from_str(&data)?;
     let mut retained = false;
-    if files && !row["job"]["hub"].is_null() {
+    if files && row["manualLink"]==true { retained=true; } else if files && !row["job"]["hub"].is_null() {
         retained=hf::remove(db,&row)?;
     } else if files {
         let root = PathBuf::from(s(&row, "root"));

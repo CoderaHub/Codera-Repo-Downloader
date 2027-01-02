@@ -322,6 +322,7 @@ mod flat;
 mod layout;
 mod fair;
 mod reuse;
+mod repair;
 mod history_pages;
 mod format;
 mod metrics;
@@ -958,6 +959,7 @@ fn main() {
             layout::organize_releases,
             analysis::metadata_budget,
             fair::set_bandwidth,
+            repair::repair,
             audit,
             control,
             smoke_done,
