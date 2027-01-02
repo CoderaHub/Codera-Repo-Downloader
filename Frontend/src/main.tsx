@@ -21,12 +21,9 @@ import { ProjectTabs } from "./ProjectTabs";
 import { Files, PencilLine, Eye, CircleQuestionMark, LogOut, Info, SunMoon } from "lucide-react";
 import { useContextMenu, editActions, type Action } from "./ContextMenu";
 import { PanelLeft, ArrowDownAZ, ListX, X } from "lucide-react";
-import { Catalog } from "./Catalog";
-import { Accounts } from "./Accounts";
 import { Hub, HubAccounts, migrate, isHub, type HubSpec } from "./Hub";
 import Repository from "./Repository";
 import { Watchlist } from "./Watchlist";
-import { Developer } from "./Developer";
 import { Integrity, SettingsFile } from "./LibraryTools";
 import { Bell, Database, UserRound, Terminal } from "lucide-react";
 export { store, select, enqueue, defaults };
@@ -128,6 +125,10 @@ type Rel = {
   body: string;
   files: FileRow[];
 };
+const Catalog = React.lazy(() => import("./Catalog").then(mod => ({ default: mod.Catalog })));
+const Accounts = React.lazy(() => import("./Accounts").then(mod => ({ default: mod.Accounts })));
+const Developer = React.lazy(() => import("./Developer").then(mod => ({ default: mod.Developer })));
+import { Performance } from "./Performance";
 const Statistics = React.lazy(() => import("./Statistics"));
 const Guide = React.lazy(() => import("./Guide"));
 type SourceInfo = {
@@ -172,6 +173,9 @@ const defaults = {
   engine: "zip",
   previousEngine: "zip",
   eco: false,
+  cacheMiB: 16,
+  refreshMs: 350,
+  reduceMotion: false,
   html: true,
   auditMinutes: 0,
   extensions: "",
@@ -258,10 +262,23 @@ type Sample = RateSample & {
 type Checkpoint = Pick<Sample, "estimate" | "id" | "file" | "done" | "size">;
 const samples = new Map<string, Sample>();
 const progressListeners = new Set<() => void>();
+const dirtyJobs = new Set<string>();
+const meters = new Map<string,{version:number; notify:Set<()=>void>}>();
+let checkpointVersion = 0;
 let progressVersion = 0;
 let progressTimer = 0;
+let refreshMs = 350;
 function notifyProgress() {
   progressVersion++;
+  const changed = [...dirtyJobs];
+  dirtyJobs.clear();
+  for (const id of changed) {
+    const meter = meters.get(id);
+    if (meter) {
+      meter.version++;
+      for (const fn of meter.notify) fn();
+    }
+  }
   for (const fn of progressListeners) fn();
 }
 function subscribeProgress(fn: () => void) {
@@ -275,7 +292,7 @@ function scheduleProgressTick() {
   progressTimer = window.setTimeout(() => {
     progressTimer = 0;
     notifyProgress();
-  }, 350);
+  }, document.hidden ? 2000 : refreshMs);
 }
 function useProgressTick() {
   return React.useSyncExternalStore(subscribeProgress, () => progressVersion);
@@ -284,8 +301,18 @@ function ProgressTabsHost(props: React.ComponentProps<typeof ProjectTabs>) {
   useProgressTick();
   return <ProjectTabs {...props} />;
 }
-function QueueLiveHost({ render }: { render: () => React.ReactNode }) {
-  useProgressTick();
+function QueueLiveHost({ jobId, render }: { jobId?:string; render: () => React.ReactNode }) {
+  const subscribe = React.useCallback((fn:()=>void)=>{
+    if(!jobId) return subscribeProgress(fn);
+    const meter = meters.get(jobId) ?? {version:0,notify:new Set<()=>void>()};
+    meters.set(jobId,meter);
+    meter.notify.add(fn);
+    return ()=>{
+      meter.notify.delete(fn);
+      if(!meter.notify.size) meters.delete(jobId);
+    };
+  },[jobId]);
+  React.useSyncExternalStore(subscribe,()=>jobId ? meters.get(jobId)?.version ?? 0 : progressVersion);
   return <>{render()}</>;
 }
 const set = store.setState;
@@ -461,9 +488,8 @@ async function startTransfer(job: Job) {
   const id = job.id;
   const member = () => store.getState().queue.some((j) => j.id === id);
   if (!member()) return;
-  const saved = (await invoke<Row[]>("history")).find(
-    (row) => row.job.id === id,
-  );
+  const status = () => invoke<Pick<Row,"state"|"error"> | null>("job_status",{id});
+  const saved = await status();
   if (!saved) throw Error("Missing active download");
   if (saved.state === "done") return;
   if (saved.state !== "active") throw Error(saved.error || saved.state);
@@ -474,7 +500,7 @@ async function startTransfer(job: Job) {
     await invoke("control", { id, action: "resume" });
   while (member()) {
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    const row = (await invoke<Row[]>("history")).find((r) => r.job.id === id);
+    const row = await status();
     if (!row || row.state === "done") return;
     if (row.state !== "active") throw Error(row.error || row.state);
   }
@@ -686,10 +712,23 @@ function App() {
   const lang = i.language;
   const bytes = (n: number) => formatBytes(n, lang);
   useEffect(() => {
+    void invoke("metadata_budget",{mib:c.cacheMiB || 16}).catch(e=>console.warn(String(e)));
+  },[c.cacheMiB]);
+  useEffect(() => {
+    refreshMs = Math.max(200, Math.min(1500, Number(c.refreshMs) || 350));
     if (!busy) return;
-    const id = window.setInterval(notifyProgress, 350);
-    return () => clearInterval(id);
-  }, [busy]);
+    const wake = () => {
+      if (document.hidden) return;
+      for (const id of meters.keys()) dirtyJobs.add(id);
+      scheduleProgressTick();
+    };
+    document.addEventListener("visibilitychange", wake);
+    const id = window.setInterval(wake, 2000);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [busy, c.refreshMs]);
   const removeLabel = l("Remove", "إزالة", "Удалить");
   function ask(job: Job, path: string, group?: Job[]) {
     if (pendingDelete.current.size) return;
@@ -868,7 +907,17 @@ function App() {
   }
   const hist = useQuery({
     queryKey: ["history"],
-    queryFn: () => invoke<Row[]>("history"),
+    queryFn: async ({signal}) => {
+      const rows: Row[] = [];
+      let before: string|null = null;
+      do {
+        signal.throwIfAborted();
+        const page: {rows: Row[]; next:string|null} = await invoke("history_page",{before});
+        rows.push(...page.rows);
+        before=page.next;
+      } while(before!==null);
+      return rows;
+    },
   });
   const lock = useRef(new Set<string>()),
     suspended = useRef(new Set<string>()),
@@ -915,7 +964,12 @@ function App() {
   ].map(j => [j.id, j] as const)).values()] : [];
 
 
+  const [logPage,setLogPage]=useState(0);
+  useEffect(()=>setLogPage(0),[tab,scope]);
   const historyRows = React.useMemo(() => rows.filter((r) => !r.hiddenHistory), [rows]);
+  const logRows=React.useMemo(()=>tab===13 ? historyRows.filter(r=>scope===0||(scope===2)===!!r.job.hub) : [],[historyRows,tab,scope]);
+  const logPages=Math.max(1,Math.ceil(logRows.length/100));
+  const pageIndex=Math.min(logPage,logPages-1);
   const completed=React.useMemo(()=>rows.filter(r=>r.state==="done"&&r.job.hub).map(r=>r.job),[hist.data]);
   const libraryRows = React.useMemo(() => rows.filter((r) => !r.hiddenLibrary), [rows]);
   useEffect(() => {
@@ -979,6 +1033,8 @@ function App() {
     const un = listen<Sample>("progress", ({ payload: p }) => {
       const key = p.id + ":" + p.file, at = performance.now(), prev = samples.get(key);
       const updated = updateRateSample(prev, p, at);
+      dirtyJobs.add(p.id);
+      checkpointVersion++;
       samples.set(key, {
         ...updated,
         id: p.id,
@@ -1524,9 +1580,9 @@ function App() {
         {c.flat
           ? c.engine === "none"
             ? l(
-                "Files share the project folder. Names include the release.",
-                "تُحفظ الملفات في جذر المشروع مع اسم الإصدار لمنع التعارض.",
-                "Файлы в папке проекта с именем релиза.",
+                "Files share the Releases folder. Names include the release.",
+                "تُحفظ ملفات الإصدارات في مجلد Releases مع اسم الإصدار لمنع التعارض.",
+                "Файлы релизов в папке Releases с именем релиза.",
               )
             : l(
                 "One archive per release, without an inner folder.",
@@ -1955,7 +2011,7 @@ function App() {
     >
       {context.render(actions, heading, note)}
       <dialog ref={info} className="about">
-        <img src="/archivist.png" width="112" alt="" />
+        <img loading="lazy" decoding="async" src="/archivist.png" width="112" alt="" />
         <h2>Codera Repo Downloader</h2>
         <p dir="ltr">v{import.meta.env.VITE_APP_VERSION} Build {import.meta.env.VITE_APP_BUILD}</p>
         <p>
@@ -2127,7 +2183,7 @@ function App() {
         </React.Fragment>)}
         <div className="grow" />
       </aside>
-      <main ref={mainPanel}>
+      <main ref={mainPanel}>{c.reduceMotion && <style>{"*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important}"}</style>}<React.Suspense fallback={<p role="status">{l("Loading…","جارٍ الفتح…","Загрузка…")}</p>}>
         <motion.div
           key={tab}
           initial={{ opacity: 0, y: 5 }}
@@ -2191,7 +2247,13 @@ function App() {
           {([1,2,3,10,13,14].includes(tab)&&!(tab===1&&focus))&&choice([t("الكل","All"),"GitHub","Hugging Face"],scope,platform)}
           {tab===0&&choice([l("Automatic","تلقائي","Автоматически"),"GitHub","Hugging Face"],mode,k=>{source(k);review(undefined);++previewRevision.current;show(undefined);if(k&&repo&&isHub(repo)!==(k===2))input("")})}
           {(tab===0||tab===12)&&delivery}
-          {tab===13&&<section>{historyRows.filter(r=>matches(r.job)).map(r=><article key={r.job.id}><time>{new Date(r.time*1000).toLocaleString(i.language)}</time> · <ProjectBadge identity={parseProjectIdentity(r.job.repo,r.job.hub)} l={l} compact/> · {r.state}<p>{r.error}</p></article>)}</section>}
+          {tab===13&&<section>
+            {logPages>1&&<div className="line">
+              <button disabled={!pageIndex} onClick={()=>setLogPage(pageIndex-1)}>{l("Previous","السابق","Назад")}</button>
+              <span>{pageIndex+1} / {logPages}</span>
+              <button disabled={pageIndex+1>=logPages} onClick={()=>setLogPage(pageIndex+1)}>{l("Next","التالي","Далее")}</button>
+            </div>}
+            {logRows.slice(pageIndex*100,pageIndex*100+100).map(r=><article key={r.job.id}><time>{new Date(r.time*1000).toLocaleString(i.language)}</time> · <ProjectBadge identity={parseProjectIdentity(r.job.repo,r.job.hub)} l={l} compact/> · {r.state}<p>{r.error}</p></article>)}</section>}
           {tab===14&&<section>{[false,true].filter(h=>!scope||h===(scope===2)).map(h=>{
             const group=historyRows.filter(r=>!!r.job.hub===h),done=group.filter(r=>r.state==="done");
             return <article key={String(h)}><h2>{h?"Hugging Face":"GitHub"}</h2>
@@ -2656,7 +2718,7 @@ function App() {
                               : l("Waiting", "انتظار", "Ожидание")}
                       </em>
                       <span className="grow" />
-                      {queue.find((q) => q.batch === j.batch) === j && (
+                      {firstJobs.get(j.batch) === j && (
                         <>
                           <button
                             disabled={finalizing[j.id]}
@@ -2718,7 +2780,7 @@ function App() {
                     </div>
                     {(active.includes(j.id) ||
                       j.r.files.some((file) => samples.has(j.id + ":" + file.name))) &&
-                      <QueueLiveHost render={() => meter(j)} />}
+                      <QueueLiveHost jobId={j.id} render={() => meter(j)} />}
                   </article>
                   );
                 })}
@@ -2829,6 +2891,7 @@ function App() {
           )}
           {tab === 5 && (
             <section>
+              <Performance {...{l, limit, patch, c}} changeLimit={limit=>set({limit})}/>
               <h3>
                 <Settings size={18} />
                 {l(
@@ -2956,7 +3019,7 @@ function App() {
             minutes={c.auditMinutes}
           />
         </div>
-      </main>
+      </React.Suspense></main>
     </div>
   );
 }
@@ -2987,6 +3050,7 @@ async function start() {
       new CustomEvent("journal-error", { detail: String(error) }),
     );
   }
+  let lastSavedVersion = -1;
   function snapshot(state: Store) {
     const ids = new Set(state.queue.map((job) => job.id));
     const progress: Checkpoint[] = [];
@@ -3001,8 +3065,15 @@ async function start() {
     });
     // A failed write must not block the next snapshot or count as a saved queue.
     tail = tail.catch(() => {}).then(() => invoke<void>("recover_queue", { body }));
-    void tail.catch(report);
+    void tail.catch(error=>{ lastSavedVersion=-1; report(error); });
   }
+  window.setInterval(() => {
+    const state = store.getState();
+    if (!closing && state.queue.length && samples.size && lastSavedVersion !== checkpointVersion) {
+      lastSavedVersion = checkpointVersion;
+      snapshot(state);
+    }
+  }, 15000);
   store.subscribe((s, prev) => {
     if (
       s.queue !== prev.queue ||
