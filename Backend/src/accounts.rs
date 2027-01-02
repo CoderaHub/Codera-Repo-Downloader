@@ -555,21 +555,36 @@ pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, 
             let more = r.headers().get_all(reqwest::header::LINK).iter().any(|h| {
                 h.to_str().is_ok_and(|text| text.contains("rel=\"next\""))
             });
-            if public && r.url()==request.url() && !r.headers().get("cache-control")
-                .and_then(|h|h.to_str().ok()).is_some_and(|v|v.contains("no-store")||v.contains("private")) {
-                if let Some(tag)=r.headers().get("etag").cloned() {
-                    let bytes=r.bytes().await.map_err(|e|e.without_url())?;
-                    let value=serde_json::from_slice(&bytes)?;
-                    if bytes.len()<=256*1024 {
-                        let mut pages=PAGES.lock().unwrap();
-                        pages.retain(|p|p.0!=request.url().as_str());
-                        if pages.len()>=8 { pages.pop_front(); }
-                        pages.push_back((request.url().to_string(),std::time::Instant::now(),tag,bytes.to_vec(),more));
-                    }
-                    return Ok((value,more));
+            let cacheable = public && r.url()==request.url() && !r.headers().get("cache-control")
+                .and_then(|h|h.to_str().ok()).is_some_and(|v|v.contains("no-store")||v.contains("private"));
+            let tag = r.headers().get("etag").cloned();
+            // A disconnect may arrive after the successful HTTP headers.
+            // Only replay reads. Never cache or parse a partial response.
+            let retry = request.method()==reqwest::Method::GET && attempt < 4;
+            let bytes = match r.bytes().await {
+                Ok(bytes) => bytes,
+                Err(_) if retry => {
+                    tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
+                    continue;
+                }
+                Err(e) => return Err(e.without_url().into()),
+            };
+            let value = match serde_json::from_slice(&bytes) {
+                Err(e) if retry && e.is_eof() => {
+                    tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
+                    continue;
+                }
+                value => value?,
+            };
+            if cacheable && bytes.len()<=256*1024 {
+                if let Some(tag)=tag {
+                    let mut pages=PAGES.lock().unwrap();
+                    pages.retain(|p|p.0!=request.url().as_str());
+                    if pages.len()>=8 { pages.pop_front(); }
+                    pages.push_back((request.url().to_string(),std::time::Instant::now(),tag,bytes.to_vec(),more));
                 }
             }
-            return Ok((r.json().await.map_err(|e| e.without_url())?, more));
+            return Ok((value,more));
         }
         let code = r.status().as_u16();
         let delay = super::transfer::rate_delay(&r);
@@ -846,6 +861,31 @@ pub async fn oauth(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn retries_truncated_metadata_after_success_headers() -> Result<()> {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        std::thread::spawn(move || {
+            for body in ["[", "[]"] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 2048];
+                socket.read_exact(&mut buf[..4]).unwrap();
+                let mut headers = buf[..4].to_vec();
+                while !headers.ends_with(b"\r\n\r\n") {
+                    socket.read_exact(&mut buf[..1]).unwrap();
+                    headers.push(buf[0]);
+                }
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{body}").unwrap();
+            }
+        });
+        let req = reqwest::Client::builder().no_proxy().build()?.get(format!("http://{addr}/"));
+        let (page, more) = tokio::time::timeout(Duration::from_secs(10), json_page(req, "test")).await??;
+        assert_eq!(page, json!([]));
+        assert!(!more);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn device_login_timeout_cancel_and_redaction() -> Result<()> {
         // These tests never open a browser, issue an OAuth request or store a token.
