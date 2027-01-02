@@ -139,7 +139,11 @@ fn hex(v: &str, len: usize) -> bool {
     v.len() == len && v.bytes().all(|c| c.is_ascii_hexdigit())
 }
 fn client_hf() -> Result<Client> {
-    Ok(Client::builder()
+    static POOL: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    if let Some(client)=POOL.get() {return Ok(client.clone())}
+    let client=Client::builder()
+        .pool_max_idle_per_host(6)
+        .pool_idle_timeout(Duration::from_secs(45))
         .user_agent(concat!(
             "Codera-Repo-Downloader/",
             env!("CARGO_PKG_VERSION")
@@ -147,7 +151,8 @@ fn client_hf() -> Result<Client> {
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(45))
         .redirect(reqwest::redirect::Policy::none())
-        .build()?)
+        .build()?;
+    Ok(POOL.get_or_init(||client).clone())
 }
 fn trusted(u: &Url) -> bool {
     u.scheme() == "https"

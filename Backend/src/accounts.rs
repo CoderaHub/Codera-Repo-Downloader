@@ -509,11 +509,21 @@ pub(super) async fn json_request(req: RequestBuilder, key: &str) -> Result<Value
 // GitHub supplies a next link only when another page exists. Never follow
 // the URL itself: callers generate the next request on the same API origin.
 pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, bool)> {
-    let github = req
-        .try_clone()
-        .context("Invalid API request")?
-        .build()
-        .map(|r| api_origin(r.url()))?;
+    let request=req.try_clone().context("Invalid API request")?.build()?;
+    let github=api_origin(request.url());
+    // A short-lived validator cache for public, anonymous repository metadata only.
+    // A private session must never read a prior account's response.
+    type CachedPage=(String,std::time::Instant,reqwest::header::HeaderValue,Vec<u8>,bool);
+    static PAGES:std::sync::Mutex<std::collections::VecDeque<CachedPage>>=
+        std::sync::Mutex::new(std::collections::VecDeque::new());
+    let public=github && request.method()==reqwest::Method::GET &&
+        request.url().path().starts_with("/repos/") &&
+        !request.headers().contains_key(reqwest::header::AUTHORIZATION);
+    let cached=if public {
+        let mut pages=PAGES.lock().unwrap();
+        pages.retain(|p|p.1.elapsed()<Duration::from_secs(600));
+        pages.iter().find(|p|p.0==request.url().as_str()).cloned()
+    } else {None};
     for attempt in 0..5u32 {
         if github {
             let until = QUOTA.lock().unwrap().as_ref().map_or(0, |q| q.until);
@@ -522,7 +532,11 @@ pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, 
                 tokio::time::sleep(Duration::from_secs(wait)).await;
             }
         }
-        let r = match send(req.try_clone().context("Invalid API request")?).await {
+        let mut outgoing=req.try_clone().context("Invalid API request")?;
+        if let Some(page)=&cached {
+            outgoing=outgoing.header(reqwest::header::IF_NONE_MATCH,page.2.clone());
+        }
+        let r = match send(outgoing).await {
             Ok(r) => r,
             Err(e) if attempt == 4 => return Err(e.without_url().into()),
             Err(_) => {
@@ -530,11 +544,31 @@ pub(super) async fn json_page(req: RequestBuilder, key: &str) -> Result<(Value, 
                 continue;
             }
         };
+        if r.status().as_u16()==304 && r.url()==request.url() {
+            if let Some(page)=&cached {
+                update_quota(&r,None,"");
+                return Ok((serde_json::from_slice(&page.3)?,page.4));
+            }
+        }
         if r.status().is_success() {
             update_quota(&r, None, "");
             let more = r.headers().get_all(reqwest::header::LINK).iter().any(|h| {
                 h.to_str().is_ok_and(|text| text.contains("rel=\"next\""))
             });
+            if public && r.url()==request.url() && !r.headers().get("cache-control")
+                .and_then(|h|h.to_str().ok()).is_some_and(|v|v.contains("no-store")||v.contains("private")) {
+                if let Some(tag)=r.headers().get("etag").cloned() {
+                    let bytes=r.bytes().await.map_err(|e|e.without_url())?;
+                    let value=serde_json::from_slice(&bytes)?;
+                    if bytes.len()<=256*1024 {
+                        let mut pages=PAGES.lock().unwrap();
+                        pages.retain(|p|p.0!=request.url().as_str());
+                        if pages.len()>=8 { pages.pop_front(); }
+                        pages.push_back((request.url().to_string(),std::time::Instant::now(),tag,bytes.to_vec(),more));
+                    }
+                    return Ok((value,more));
+                }
+            }
             return Ok((r.json().await.map_err(|e| e.without_url())?, more));
         }
         let code = r.status().as_u16();

@@ -65,16 +65,32 @@ async fn segmented(
     let mut pending = std::collections::BTreeMap::new();
     let mut next = pos;
     let mut window = lanes.min(2);
+    let mut block = BLOCK;
+    let mut sample = Instant::now();
+    let mut sample_bytes = 0u64;
     while pos < a.size {
         while next < a.size && tasks.len() + pending.len() < window {
             let start = next;
-            next = next.saturating_add(BLOCK).min(a.size);
+            next = next.saturating_add(block).min(a.size);
             let req = slice(c.clone(), a.url.clone(), start, next - 1, a.size);
             tasks.spawn(async move { (start, req.await) });
         }
         let (index, data) = tasks.join_next().await.context("Missing segment")??;
-        pending.insert(index, data?);
-        window = (window + 1).min(lanes);
+        let data=data?;
+        sample_bytes+=data.len() as u64;
+        pending.insert(index, data);
+        if sample.elapsed()>=Duration::from_millis(1000) {
+            let rate=sample_bytes as f64/sample.elapsed().as_secs_f64();
+            if rate<512.0*1024.0 {
+                window=window.saturating_sub(1).max(1);
+                block=BLOCK/4;
+            } else {
+                block=if rate<2.0*1024.0*1024.0 {BLOCK/2} else {BLOCK};
+                window=(window+1).min(lanes);
+            }
+            sample=Instant::now();
+            sample_bytes=0;
+        } else if block==BLOCK {window=(window+1).min(lanes)}
         while let Some(data) = pending.remove(&pos) {
             out.write_all(&data)?;
             if let Some(tr) = tracker {
@@ -135,6 +151,7 @@ async fn transfer(
         let mut total = a.size;
         emit("connecting", pos, total, 0, 0);
         let result: Result<String> = async {
+            let mut streamed=None;
             if a.source || pos != a.size || pos == 0 {
                 let validator = fs::read_to_string(&tag).unwrap_or_default();
                 if pos > a.size && !a.source || (a.digest.is_empty() && validator.is_empty()) {
@@ -223,10 +240,14 @@ async fn transfer(
                 };
                 let _tx = tracker.map(|tr| tr.begin_transfer());
                 if let Some(mut r) = stream {
+                    // Only trust a complete stream with a published hash. Resumes
+                    // and ZIP files still go through the full disk validator.
+                    let mut digest=(pos==0 && !a.digest.is_empty() && !a.name.to_ascii_lowercase().ends_with(".zip")).then(Sha256::new);
                     while let Some(chunk) = r.chunk().await? {
                         pos += chunk.len() as u64;
                         ensure!(total == 0 || pos <= total, "Excess data");
                         out.write_all(&chunk)?;
+                        if let Some(h)=&mut digest {h.update(&chunk);}
                         if let Some(tr) = tracker {
                             tr.add_transferred_bytes(chunk.len() as u64);
                         }
@@ -240,6 +261,7 @@ async fn transfer(
                         tick(pos)
                     }
                     ensure!(total == 0 || pos == total, "retry incomplete");
+                    streamed=digest.map(|h|(pos,hex_digest(h.finalize())));
                 } else {
                     segmented(c, a, &mut out, pos, concurrency, &mut tick, tracker).await?
                 }
@@ -249,7 +271,11 @@ async fn transfer(
             let n = part.metadata()?.len();
             emit("checking", n, n, 0, 0);
             let _proc = tracker.map(|tr| tr.begin_processing());
-            let d = match verify_file(&part, a).await {
+            let verified=match streamed {
+                Some((len,d)) if n>0 && n==len && (a.source || n==a.size) && a.digest.eq_ignore_ascii_case(&format!("sha256:{d}"))=>Ok(d),
+                _=>verify_file(&part,a).await,
+            };
+            let d = match verified {
                 Ok(d) => d,
                 Err(e) => {
                     corrupt += 1;
