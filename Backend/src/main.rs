@@ -61,7 +61,16 @@ fn repository(input: &str) -> Result<String> {
     Ok(t.into())
 }
 fn client() -> Result<Client> {
+    // Authorization is attached per request. This pool stores no cookies or credentials.
+    static POOL: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    if let Some(c) = POOL.get() { return Ok(c.clone()); }
+    let c = build_client()?;
+    Ok(POOL.get_or_init(|| c).clone())
+}
+fn build_client() -> Result<Client> {
     Ok(Client::builder()
+        .pool_max_idle_per_host(6)
+        .pool_idle_timeout(Duration::from_secs(45))
         .user_agent(concat!("Codera-Repo-Downloader/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(25))
@@ -310,6 +319,8 @@ async fn ready(app: &tauri::AppHandle, id: &str) -> Result<()> {
     }
 }
 mod flat;
+mod layout;
+mod history_pages;
 mod format;
 mod metrics;
 mod organize;
@@ -518,8 +529,11 @@ fn database(app: &tauri::AppHandle) -> Result<rusqlite::Connection> {
 
 fn open_library(path: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(path)?;
+    db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS history_batch ON history(json_extract(body,'$.job.batch'));
+         CREATE INDEX IF NOT EXISTS history_root ON history(json_extract(body,'$.root') COLLATE NOCASE);
          CREATE TABLE IF NOT EXISTS hub_roots(root TEXT PRIMARY KEY COLLATE NOCASE,body TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS organize_journal(id TEXT PRIMARY KEY,body TEXT NOT NULL);",
     )?;
@@ -537,13 +551,12 @@ fn history(app: tauri::AppHandle) -> Result<Vec<Value>, String> {
     (|| -> Result<_> {
         let db = database(&app)?;
         let mut stmt = db.prepare("SELECT body FROM history ORDER BY rowid DESC")?;
-        let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows
-            .into_iter()
-            .map(|row| serde_json::from_str(&row))
-            .collect::<Result<Vec<_>, _>>()?)
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::new();
+        while let Some(row)=rows.next()? {
+            out.push(serde_json::from_str(row.get_ref(0)?.as_str()?)?);
+        }
+        Ok(out)
     })()
     .map_err(|e| e.to_string())
 }
@@ -595,316 +608,8 @@ fn generated(
     ensure!(map.insert(name.into(), d).is_none(), "Duplicate document");
     Ok(())
 }
-async fn download_release(
-    app: &tauri::AppHandle,
-    j: &Job,
-    root: &Path,
-    folder: &Path,
-    row: &mut Value,
-    tracker: &std::sync::Arc<metrics::JobTracker>,
-) -> Result<Value> {
-    if let Some(saved) = row.get("packing") {
-        let checkpoint: packing::Checkpoint = serde_json::from_value(saved.clone())?;
-        app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
-        let _proc = tracker.begin_processing();
-        return checkpoint.run(app, j, folder, true).await;
-    }
-    let r = &j.r;
-    let repo = repository(&j.repo)?;
-    let url = format!("https://github.com/{repo}");
-    let c = client()?;
-    let mut names = std::collections::HashSet::new();
-    ensure!((1..=6).contains(&j.parallel), "Choose 1–6 downloads");
-    ensure!(
-        matches!(
-            j.engine.as_str(),
-            "zip" | "none" | "7zip" | "winrar" | "7z" | "tar.gz" | "tar.xz"
-        ),
-        "Unknown engine"
-    );
-    let selected: Vec<_> = r.files.iter().filter(|a| a.selected).collect();
-    ensure!(!selected.is_empty(), "No files selected");
-    for a in &selected {
-        ensure!(safe(&a.name) == a.name, "Invalid filename")
-    }
-    let total: u64 = selected
-        .iter()
-        .map(|a| {
-            a.size.saturating_sub(
-                folder
-                    .join(&a.name)
-                    .metadata()
-                    .or_else(|_| folder.join(format!(".{}.partial", a.name)).metadata())
-                    .map(|v| v.len())
-                    .unwrap_or_default(),
-            )
-        })
-        .sum();
-    let archive_bytes: u64 = selected.iter().map(|a| a.size).sum();
-    ensure!(
-        fs2::available_space(&folder)?
-            >= total.saturating_add(archive_bytes.saturating_mul(match j.engine.as_str() {
-                "none" if !j.flat => 0,
-                "winrar" => 2,
-                _ => 1,
-            })),
-        "Insufficient space"
-    );
-    for a in &selected {
-        ensure!(
-            safe(&a.name) == a.name
-                && names.insert(a.name.to_lowercase())
-                && !a.name.to_lowercase().ends_with(".partial"),
-            "Invalid or duplicate filename: {}",
-            a.name
-        )
-    }
-    if j.html {
-        ensure!(!names.contains("release.html"), "Release.html conflict")
-    }
-    if j.docs {
-        for doc in [
-            "manifest.json".to_owned(),
-            "checksums.sha256".into(),
-            format!("release-{}.md", safe(format::display_tag(&r.tag)).to_lowercase()),
-        ] {
-            ensure!(!names.contains(&doc), "Document name conflict: {doc}")
-        }
-    }
-    if j.links {
-        ensure!(
-            !names.contains("release-page.url"),
-            "Shortcut name conflict"
-        )
-    }
-    let mut map = std::collections::BTreeMap::new();
-    let mut bytes = 0u64;
-    let mut checks = String::new();
-    let snapshot = r.tag == "no-published-release";
-    let page = if snapshot {
-        url.clone()
-    } else {
-        format!("{url}/releases/tag/{}", segment(&r.tag))
-    };
-    let sha = if r.direct || !j.docs {
-        "Unavailable".into()
-    } else if snapshot {
-        r.files[0].url.split('/').last().unwrap().into()
-    } else if accounts::skip_optional_request() {
-        "Unavailable".into()
-    } else {
-        tokio::time::timeout(
-            Duration::from_secs(6),
-            api(&c, &format!("{repo}/commits/{}", segment(&r.tag))),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .map(|v| s(&v, "sha"))
-        .unwrap_or_else(|| "Unavailable".into())
-    };
-    ready(app, &j.id).await?;
-    let kind = if r.direct {
-        "Direct asset"
-    } else if snapshot {
-        "Snapshot"
-    } else if r.pre {
-        "Pre-release"
-    } else {
-        "Stable"
-    };
-    let mut report = format!(
-        "# {repo} · {}\n\n[{kind}]({page}) · {} · {sha}\n\n",
-        format::display_tag(&r.tag), r.date
-    );
-    if !root.join("Official-Website.url").exists() && j.links {
-        report.push_str(if j.ar {
-            "لم يتوفر موقع رسمي في بيانات المستودع.\n\n"
-        } else {
-            "Official website not available in repository metadata.\n\n"
-        })
-    }
-    report.push_str(if j.ar {
-        "## الملفات ونتائج التحقق\n\n| الملف | الحجم بالبايت | البصمة | التحقق |\n"
-    } else {
-        "## Files and verification\n\n| File | Bytes | SHA-256 | Verification |\n"
-    });
-    report.push_str("|:---:|:---:|:---:|:---:|\n");
-    let width = j
-        .parallel
-        .min(selected.len())
-        .min(if j.lanes == 0 { 6 } else { j.lanes });
-    let lanes = (j.lanes.clamp(1, 6) / width).max(1);
-    let limit = if j.speed == 0 {
-        0
-    } else {
-        j.speed.saturating_mul(1024) / width as u64
-    };
-    let mut tasks = tokio::task::JoinSet::new();
-    let mut pending = selected.iter();
-    let mut errors = Vec::new();
-    let mut verified = std::collections::BTreeMap::new();
-    loop {
-        while tasks.len() < width {
-            if status(app, &j.id) == "cancel" {
-                // Wait for any other writers and blocking verifiers before removal.
-                break;
-            }
-            let Some(a) = pending.next() else { break };
-            let (app, c, j, a, path, tr) = (
-                app.clone(),
-                c.clone(),
-                j.clone(),
-                (*a).clone(),
-                folder.join(&a.name),
-                tracker.clone(),
-            );
-            tasks.spawn(accounts::SESSION.scope(accounts::identity()?, async move{let d=fetch(&app,&c,&j,&a,&path,lanes,limit,Some(tr)).await.map_err(|e|{
- let _=app.emit("progress",json!({"id":j.id,"file":a.name,"state":"failed","rate":0,"wait":0,"size":a.size,"done":0}));e})?;Ok::<_,anyhow::Error>((a,d,path.metadata()?.len()))}));
-        }
-        let Some(x) = tasks.join_next().await else {
-            break;
-        };
-        let (a, d, n) = match x? {
-            Ok(t) => t,
-            Err(e) => {
-                errors.push(format!("{e:#}"));
-                continue;
-            }
-        };
-        bytes += n;
-        row["written"][&a.name] = json!(d);
-        verified.insert(a.name.clone(), (a, d, n));
-    }
-    ensure!(status(app, &j.id) != "cancel", "Cancelled");
-    ensure!(errors.is_empty(), "{}", errors.join(" · "));
-    for (_, (a, d, n)) in verified {
-        let proof = if a.source {
-            "Generated source · local hash"
-        } else if a.digest.is_empty() {
-            "Size · local hash"
-        } else {
-            "GitHub SHA-256"
-        };
-        report += &format!("| {} | {n} | {d} | {proof} |\n", a.name);
-        checks += &format!("{d}  {}\n", a.name);
-        map.insert(a.name, d);
-    }
-    ready(app, &j.id).await?;
-    if j.html {
-        generated(
-            folder,
-            "Release.html",
-            &repository::release_html(&repo, r),
-            &mut map,
-        )?;
-    }
-    if j.docs {
-        report += if j.ar {
-            "\n## الملفات المستبعدة\n"
-        } else {
-            "\n## Excluded files\n"
-        };
-        for a in r.files.iter().filter(|a| !a.selected) {
-            report += &format!("- {} · selection\n", a.name)
-        }
-        let platforms = [
-            "windows",
-            "linux",
-            "macos",
-            "android",
-            "darwin",
-            "x64",
-            "x86",
-            "amd64",
-            "arm64",
-            "aarch64",
-            "universal",
-        ];
-        let visible = platforms
-            .into_iter()
-            .filter(|p| r.files.iter().any(|a| a.name.to_lowercase().contains(p)))
-            .collect::<Vec<_>>();
-        report += &format!(
-            "\n## Platform markers in filenames\n\n{}\n",
-            visible.join(", ")
-        );
-        let changes: Vec<_> = r
-            .body
-            .lines()
-            .filter(|l| l.starts_with("- ") || l.starts_with("* "))
-            .collect();
-        let people = regex::Regex::new(r"@[A-Za-z0-9-]+")?
-            .find_iter(&r.body)
-            .map(|m| m.as_str())
-            .collect::<std::collections::BTreeSet<_>>();
-        report += &format!(
-            "\n## Summary\n\n{} list items · Mentions: {}\n\n{}\n\n## Official notes\n\n{}",
-            changes.len(),
-            people.into_iter().collect::<Vec<_>>().join(", "),
-            changes.join("\n\n"),
-            r.body
-        );
-        if let Some(link) = r
-            .body
-            .split_whitespace()
-            .find(|v| v.starts_with(&format!("{url}/compare/")))
-        {
-            report += &format!(
-                "\n\n[Compare]({})\n",
-                link.trim_end_matches([')', ']', '>'])
-            )
-        }
-        generated(
-            &folder,
-            &format!("RELEASE-{}.md", safe(format::display_tag(&r.tag))),
-            &report,
-            &mut map,
-        )?;
-        generated(&folder, "Checksums.sha256", &checks, &mut map)?;
-        let mut info = serde_json::to_value(j)?;
-        info["dir"] = json!("");
-        info["pattern"] = Value::Null;
-        let manifest = serde_json::to_string_pretty(
-            &json!({"repository":repo,"job":info,"sha":sha,"hashes":map,"bytes":bytes,"count":selected.len()}),
-        )?;
-        generated(&folder, "Manifest.json", &manifest, &mut map)?;
-    }
-    if j.links && !snapshot {
-        generated(
-            &folder,
-            "Release-Page.url",
-            &format!("[InternetShortcut]\r\nURL={page}\r\n"),
-            &mut map,
-        )?
-    }
-    row["written"] = json!(map);
-    ready(app, &j.id).await?;
-    app.emit("phase", json!({"id":j.id,"phase":"packing"}))?;
-    let _proc = tracker.begin_processing();
-    let flat = j.flat;
-    if flat || j.engine != "none" {
-        // Source snapshots can have no declared size until the download completes.
-        let needed = bytes.saturating_mul(if j.engine == "winrar" { 2 } else { 1 });
-        ensure!(fs2::available_space(folder)? >= needed, "Insufficient space");
-    }
-    if flat && j.engine == "none" {
-        let dir = folder.to_path_buf();
-        let hashes = tokio::task::spawn_blocking(move || flat::publish(&dir, &map)).await??;
-        return Ok(
-            json!({"path":root,"flat":true,"hashes":hashes,"bytes":bytes,"count":selected.len(),"kind":kind}),
-        );
-    }
-    if j.engine == "none" {
-        return Ok(json!({"path":folder,"hashes":map,"bytes":bytes,"count":selected.len(),"kind":kind}));
-    }
-    let checkpoint = packing::Checkpoint::new(map, bytes, selected.len(), kind);
-    checkpoint.check_new(folder, &j.engine)?;
-    row["packing"] = serde_json::to_value(&checkpoint)?;
-    row["summary"] = json!(tracker.finalize("active"));
-    save(app, &j.id, row)?;
-    checkpoint.run(app, j, folder, false).await
-}
+mod release_transfer;
+use release_transfer::download_release;
 async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
     let repo = repository(&j.repo)?;
     ensure!(
@@ -954,7 +659,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         ensure!(v["state"] != "done", "Already complete");
         PathBuf::from(s(v, "folder"))
     } else {
-        new_dir(&root, &j.name)?
+        new_dir(&layout::destination(&root, r.direct, &r.tag)?, &j.name)?
     };
     let checkpoint = previous.filter(|v| v.get("packing").is_some());
     if let Some(saved) = checkpoint {
@@ -967,7 +672,7 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         root.parent() == Some(Path::new(&j.dir))
             && !root.is_symlink()
             && (folder.is_dir() || checkpoint.is_some())
-            && folder.parent() == Some(root.as_path())
+            && layout::valid_parent(&root, &folder)
             && !folder.is_symlink(),
         "Invalid workspace"
     );
@@ -1022,12 +727,12 @@ async fn process(app: &tauri::AppHandle, j: &Job) -> Result<Value> {
         };
         let data = &row["result"];
         let link = if data["flat"] == true {
-            ".".into()
+            if folder.parent()==Some(root.as_path()) { ".".into() } else { "Releases".into() }
         } else {
             Path::new(data["path"].as_str().unwrap_or(""))
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
+                .strip_prefix(&root)
+                .unwrap_or(Path::new(""))
+                .to_string_lossy().replace('\\', "/")
         };
         let dtag = format::display_tag(&r.tag);
         let size_label = data["bytes"].as_u64().map(format::bytes).unwrap_or_else(|| "—".into());
@@ -1234,6 +939,10 @@ fn main() {
             run_job,
             remove_record,
             history,
+            history_pages::history_page,
+            history_pages::job_status,
+            layout::organize_releases,
+            analysis::metadata_budget,
             audit,
             control,
             smoke_done,

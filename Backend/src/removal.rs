@@ -112,7 +112,7 @@ pub(super) fn delete_output(row: &Value) -> Result<()> {
         PathBuf::from(s(row, "folder"))
     };
     ensure!(
-        root.is_absolute() && p.parent() == Some(root.as_path()) && p.file_name().is_some(),
+        root.is_absolute() && layout::valid_parent(&root, &p) && p.file_name().is_some(),
         "Invalid release path"
     );
     ordinary(&root)?;
@@ -127,7 +127,7 @@ pub(super) fn delete_output(row: &Value) -> Result<()> {
     }
     ordinary(&p)?;
     ensure!(
-        p.canonicalize()?.parent() == Some(root.canonicalize()?.as_path()),
+        p.canonicalize()?.parent() == Some(p.parent().context("Missing parent")?.canonicalize()?.as_path()),
         "Outside project"
     );
     if p.is_file() {

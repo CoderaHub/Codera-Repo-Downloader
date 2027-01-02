@@ -482,6 +482,7 @@ async fn update(
         } else {
             format!("{proj_label} {}", r.tag)
         });
+        let releases = layout::destination(&root, false, &r.tag)?;
         let mut folder = None;
         for i in 0..1000 {
             let name = if i == 0 && lines[start].new {
@@ -489,8 +490,8 @@ async fn update(
             } else {
                 format!("{base} - Update {}", i + 1)
             };
-            let path = root.join(&name);
-            if root.join(format!("{name}.zip")).symlink_metadata().is_ok() {
+            let path = releases.join(&name);
+            if releases.join(format!("{name}.zip")).symlink_metadata().is_ok() {
                 continue;
             }
             match fs::create_dir(&path) {

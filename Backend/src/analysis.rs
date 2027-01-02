@@ -82,7 +82,16 @@ struct Entry {
 }
 
 const TTL: Duration = Duration::from_secs(60);
-const BUDGET: usize = 16 * 1024 * 1024;
+static BUDGET: std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(16*1024*1024);
+#[tauri::command]
+pub fn metadata_budget(mib:usize)->Result<(),String>{
+    if !matches!(mib,4|8|16|32|64){return Err("Invalid metadata cache size".into())}
+    let size=mib*1024*1024;
+    let mut cache=CACHE.lock().map_err(|_|"Cache unavailable")?;
+    BUDGET.store(size,std::sync::atomic::Ordering::Relaxed);
+    while cache.entries.iter().map(|e|e.bytes).sum::<usize>()>size {cache.entries.pop_front();}
+    Ok(())
+}
 
 #[derive(Default)]
 struct Cache {
@@ -154,11 +163,12 @@ impl Cache {
                             .sum::<usize>()
                 })
                 .sum::<usize>();
-        if bytes > BUDGET {
+        let budget=BUDGET.load(std::sync::atomic::Ordering::Relaxed);
+        if bytes > budget {
             return;
         }
         let mut used = self.entries.iter().map(|e| e.bytes).sum::<usize>();
-        while used + bytes > BUDGET || self.entries.len() >= 12 {
+        while used + bytes > budget || self.entries.len() >= 12 {
             if let Some(removed) = self.entries.pop_front() {
                 used -= removed.bytes;
             } else {

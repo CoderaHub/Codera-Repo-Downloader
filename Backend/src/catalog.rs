@@ -352,7 +352,7 @@ fn scan(app: &tauri::AppHandle, root: &Path) -> Result<usize> {
         }
         if row["result"]["flat"] == true {
             if let Some(map) = row["result"]["hashes"].as_object() {
-                occupied.extend(map.keys().map(|k| path_key(&root.join(k))));
+                occupied.extend(map.keys().map(|k| path_key(&Path::new(row["result"]["path"].as_str().unwrap_or_default()).join(k))));
             }
             match restore_import(app, row) {
                 Ok(added) => count += usize::from(added),
@@ -365,6 +365,15 @@ fn scan(app: &tauri::AppHandle, root: &Path) -> Result<usize> {
     let mut paths = fs::read_dir(root)?
         .map(|entry| entry.map(|f| f.path()))
         .collect::<std::io::Result<Vec<_>>>()?;
+    let nested = root.join("Releases");
+    if nested.try_exists()? {
+        ordinary(&nested, true)?;
+        paths.retain(|p| p != &nested);
+        for entry in fs::read_dir(&nested)? {
+            let p = entry?.path();
+            paths.push(p);
+        }
+    }
     // Discover flat manifests before their assets, which may themselves be archives.
     paths.sort_by_key(|p| !p.as_os_str().to_string_lossy().ends_with(" - Manifest.json"));
     for path in paths {
@@ -377,13 +386,16 @@ fn scan(app: &tauri::AppHandle, root: &Path) -> Result<usize> {
                 ordinary(&path, path.is_dir())?;
                 return restore_import(app, row);
             }
-            let Some(row) = import_release(root, &path)? else {
+            let parent=path.parent().context("Missing folder")?;
+            let Some(mut row) = import_release(parent, &path)? else {
                 return Ok(false);
             };
+            row["root"]=serde_json::json!(root);
+            row["job"]["dir"]=serde_json::json!(root);
             let id = row["job"]["id"].as_str().context("Missing identifier")?;
             if row["result"]["flat"] == true {
                 if let Some(map) = row["result"]["hashes"].as_object() {
-                    occupied.extend(map.keys().map(|k| path_key(&root.join(k))));
+                    occupied.extend(map.keys().map(|k| path_key(&parent.join(k))));
                 }
             }
             save(app, id, &row)?;

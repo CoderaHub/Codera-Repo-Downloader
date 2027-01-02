@@ -57,12 +57,13 @@ pub fn publish(folder: &Path, hashes: &Files) -> Result<Files> {
     bail!("No free release prefix")
 }
 pub fn check(row: &Value) -> Result<Vec<PathBuf>> {
-    let dir = PathBuf::from(s(row, "root"));
+    let root=PathBuf::from(s(row,"root"));
+    let dir=PathBuf::from(s(&row["result"],"path"));
     ensure!(
         dir.is_absolute()
             && dir.is_dir()
             && !dir.is_symlink()
-            && row["result"]["path"] == row["root"],
+            && layout::valid_parent(&root,&dir.join("asset")),
         "Invalid project path"
     );
     let files: Files = serde_json::from_value(row["result"]["hashes"].clone())?;

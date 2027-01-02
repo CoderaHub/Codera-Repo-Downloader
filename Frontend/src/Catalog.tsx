@@ -347,6 +347,20 @@ export function Catalog({ onHub, onQueueSync, account = "", mode, rows, queue, r
               <button className="catalog-back" onClick={() => navigate("")}>
                 <ArrowLeft className="catalog-arrow" size={16} />{projectsLabel}
               </button>
+              {!isHubProj && activeRoot && <button disabled={busy || queue.length>0} onClick={async()=>{
+                setBusy(true);
+                try {
+                  const root=activeRoot;
+                  const names=await invoke<string[]>("organize_releases",{root,expected:null});
+                  if(!names.length){note(l("No eligible releases","لا توجد إصدارات مؤهلة للنقل","Нет релизов для переноса"));return}
+                  const title=l("Move verified releases to Releases?","نقل الإصدارات بعد التحقق إلى Releases؟","Переместить проверенные релизы в Releases?");
+                  if(window.confirm(title+" ("+names.length+")\n"+root+"\\Releases\n\n"+names.slice(0,12).join("\n")+(names.length>12?"\n…":""))){
+                    await invoke("organize_releases",{root,expected:names});
+                    await refresh();
+                    note(l("Moved","تم النقل","Перенесено")+" · "+names.length);
+                  }
+                } catch(e){note(String(e))} finally{setBusy(false)}
+              }}><FolderSync size={16}/>{l("Organize Releases","تنظيم الإصدارات","Упорядочить релизы")}</button>}
               <ProjectBadge identity={current.identity} l={l} />
               <em dir="ltr">{formatBytes(current.total, lang)}</em>
             </div>
